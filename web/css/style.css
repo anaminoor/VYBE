@@ -91,6 +91,42 @@ button.small { padding: 3px 10px; font-size: 12px; }
 button.danger { color: var(--danger); }
 button.danger:hover { border-color: var(--danger); }
 
+/* Dropdowns: our own arrow instead of the browser's */
+select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9aa8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px;
+}
+select option { background: var(--panel); }
+
+/* Line icons (SVG). "solid" ones are filled instead of outlined. */
+.icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.icon.solid { fill: currentColor; stroke: none; }
+
+/* A round button holding only an icon */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+/* A button with an icon and a word */
+.with-icon { display: inline-flex; align-items: center; gap: 8px; }
+
 button.primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   border-color: transparent;
@@ -115,7 +151,57 @@ input[type="search"], dialog input {
 input[type="search"]:focus, dialog input:focus { border-color: var(--accent); outline: none; }
 dialog input { border-radius: var(--radius); }
 
-input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+/* Sliders (progress and volume): a thin track that fills with the accent colour up to --fill (set by app.js) */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2)) 0 0 / var(--fill, 0%) 100% no-repeat, #3a3a48;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2)) 0 0 / var(--fill, 0%) 100% no-repeat, #3a3a48;
+}
+
+/* The round handle only shows when you point at the slider or tab to it */
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity var(--ease);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity var(--ease);
+}
+
+input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:focus-visible::-webkit-slider-thumb { opacity: 1; }
+input[type="range"]:hover::-moz-range-thumb,
+input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
 
 /* ---------- Sidebar ---------- */
 
@@ -235,17 +321,35 @@ input[type="range"] { accent-color: var(--accent); cursor: pointer; }
 .banner h2 { margin: 0; font-size: 44px; line-height: 1.1; font-weight: 800; }
 .banner p.muted { margin: 8px 0 0; color: rgb(255 255 255 / 0.75); }
 
+/* The toolbar stays at the top while the list scrolls under it */
 .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 28px;
+  padding: 14px 28px;
+  background: var(--bg);
 }
 
-#search { max-width: 340px; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.search-box { position: relative; flex: 1 1 240px; max-width: 340px; }
+.search-box .icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-box input { padding-left: 40px; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sort { display: flex; gap: 4px; }
+#sort-order-btn svg { transition: transform var(--ease); }
+#sort-order-btn.desc svg { transform: rotate(180deg); }
 
 #content { padding: 0 28px; }
 
@@ -261,7 +365,12 @@ table.songs th {
   letter-spacing: 0.06em;
   color: var(--muted);
   padding: 8px;
-  border-bottom: 1px solid var(--line);
+  /* Sticks just below the toolbar. A shadow draws the line because borders vanish on sticky cells. */
+  position: sticky;
+  top: var(--toolbar-h, 64px);
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 
 table.songs td { padding: 8px; vertical-align: middle; }
@@ -308,8 +417,22 @@ tr.playing .eq { display: inline-flex; }
 
 /* Row buttons fade in on hover (always visible on touch screens) */
 .row-actions { white-space: nowrap; text-align: right; }
-.row-actions button { padding: 4px 10px; font-size: 12px; margin-left: 4px; }
-.row-actions button.liked { color: var(--accent); border-color: var(--accent); }
+
+.row-actions .icon-btn {
+  width: 32px;
+  height: 32px;
+  margin-left: 2px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.row-actions .icon-btn:hover { color: var(--text); background: var(--panel); border-color: var(--line); }
+.row-actions .icon-btn.danger:hover { color: var(--danger); border-color: var(--danger); }
+
+/* A liked song: the heart is filled in */
+.icon-btn.liked { color: var(--accent); }
+.icon-btn.liked .icon { fill: currentColor; }
 
 @media (hover: hover) {
   .row-actions button { opacity: 0; }
@@ -334,36 +457,93 @@ ol.simple li button { margin-left: 8px; }
 /* ---------- Player ---------- */
 
 .now { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.now-text { min-width: 0; }
 
-.now img {
+/* The cover of the playing song, or a coloured tile when there is none */
+.now-art {
   width: 56px;
   height: 56px;
   border-radius: 8px;
   object-fit: cover;
+  font-size: 22px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
 }
 
 #now-title { font-weight: 600; }
 #now-artist { font-size: 12px; }
+#now-title, #now-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.controls { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.buttons { display: flex; align-items: center; gap: 10px; }
+.controls { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.buttons { display: flex; align-items: center; gap: 14px; }
+.buttons .spacer { width: 36px; }
 
-.buttons button { background: none; border-color: transparent; color: var(--muted); }
-.buttons button:hover { color: var(--text); border-color: transparent; }
-#repeat-btn { font-size: 12px; border-color: var(--line); }
+.buttons button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.buttons button:hover { color: var(--text); border-color: transparent; background: var(--panel-2); }
+.buttons .icon { width: 20px; height: 20px; }
+
+/* Repeat: lit with a dot underneath when on, and a small "1" for repeat one */
+#repeat-btn.on { color: var(--accent); }
+#repeat-btn.on::after {
+  content: '';
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+#repeat-btn .badge {
+  display: none;
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+}
+#repeat-btn.one .badge { display: block; }
 
 .buttons .play {
   width: 44px;
   height: 44px;
-  padding: 0;
-  border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #fff;
   box-shadow: 0 4px 18px rgb(139 108 255 / 0.45);
 }
 
-.buttons .play:hover { color: #fff; transform: scale(1.06); }
+.buttons .play:hover {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  transform: scale(1.06);
+}
+
+.buttons .play .icon { width: 22px; height: 22px; }
+
+/* Play or pause icon, depending on whether music is playing */
+.play .i-pause { display: none; }
+.is-playing .play .i-play { display: none; }
+.is-playing .play .i-pause { display: block; }
 
 .progress {
   display: flex;
@@ -377,7 +557,15 @@ ol.simple li button { margin-left: 8px; }
 }
 
 .progress input { flex: 1; }
-.volume { justify-self: end; }
+
+.volume {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+.volume input { width: 120px; }
 
 /* ---------- Pop-ups and messages ---------- */
 
@@ -441,8 +629,9 @@ dialog h3 { margin: 0 0 14px; }
   .big-cover { width: 90px; height: 90px; font-size: 40px; }
   .banner h2 { font-size: 28px; }
   .toolbar, #content { padding-left: 16px; padding-right: 16px; }
-  #search { max-width: none; }
-  .actions select { flex: 1 1 40%; min-width: 0; }
+  .search-box { max-width: none; }
+  .sort { flex: 1 1 auto; }
+  .sort select { flex: 1; min-width: 0; }
   .player { grid-template-columns: 1fr; gap: 8px; padding: 10px 16px; }
   .controls { width: 100%; }
   .volume { display: none; }

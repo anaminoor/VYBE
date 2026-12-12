@@ -60,6 +60,23 @@ function coverHtml(song, className) {
   return `<span class="${className} tile" style="--hue:${hueFor(song ? song.id : 0)}">${esc(letter)}</span>`;
 }
 
+/** Line icons drawn with SVG paths (24 x 24), used on the song rows. */
+const ICONS = {
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  queue: '<path d="M3 6h13M3 12h9M3 18h9"/><path d="M16 13.5v7l5-3.5z"/>',
+  remove: '<path d="M18 6 6 18M6 6l12 12"/>',
+};
+
+function icon(name) {
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+}
+
+/** Colours a slider up to its value (the CSS reads --fill). */
+function setFill(slider, fraction) {
+  slider.style.setProperty('--fill', (Math.min(1, Math.max(0, fraction)) * 100).toFixed(2) + '%');
+}
+
 let toastTimer = 0;
 function toast(message) {
   const box = $('toast');
@@ -115,6 +132,7 @@ function markActiveInSidebar() {
 async function openView(view) {
   state.view = view;
   $('search').value = '';
+  $('sort-field').value = '';          // a new list: we don't know how it is sorted
   markActiveInSidebar();
   await loadView();
 }
@@ -123,7 +141,7 @@ async function openView(view) {
 async function loadView() {
   const v = state.view;
   const q = $('search').value;
-  $('search').hidden = v.type === 'queue';
+  $('search').parentElement.hidden = v.type === 'queue';
   $('list-actions').hidden = v.type !== 'playlist';
 
   if (v.type === 'playlist') {
@@ -179,10 +197,10 @@ function songTable(songs, canRemove) {
       <td class="hide-small">${s.plays}</td>
       <td>${formatTime(s.duration)}</td>
       <td class="row-actions">
-        <button data-action="like" class="${s.liked ? 'liked' : ''}" title="${s.liked ? 'Unlike' : 'Like'}">${s.liked ? '♥' : '♡'}</button>
-        <button data-action="add" title="Add to a playlist">+ Playlist</button>
-        <button data-action="queue" title="Play next">Queue</button>
-        ${canRemove ? '<button data-action="remove" class="danger" title="Remove from this playlist">Remove</button>' : ''}
+        <button data-action="like" class="icon-btn${s.liked ? ' liked' : ''}" title="${s.liked ? 'Unlike' : 'Like'}" aria-label="${s.liked ? 'Unlike' : 'Like'}">${icon('heart')}</button>
+        <button data-action="add" class="icon-btn" title="Add to a playlist" aria-label="Add to a playlist">${icon('plus')}</button>
+        <button data-action="queue" class="icon-btn" title="Play next (add to queue)" aria-label="Play next">${icon('queue')}</button>
+        ${canRemove ? `<button data-action="remove" class="icon-btn danger" title="Remove from this playlist" aria-label="Remove from this playlist">${icon('remove')}</button>` : ''}
       </td>
     </tr>`).join('');
   return `<table class="songs">
@@ -247,17 +265,27 @@ function applyPlayer(player, autoplay) {
 
   $('now-title').textContent = song ? song.title : 'Nothing playing';
   $('now-artist').textContent = song ? song.artist + ' · from ' + player.playlistName : '';
-  $('now-cover').hidden = !(song && song.cover);
-  if (song && song.cover) $('now-cover').src = song.cover;
-  $('repeat-btn').textContent = 'Repeat: ' + player.repeat;
+  $('now-cover').innerHTML = coverHtml(song, 'now-art');
+  showRepeat(player.repeat);
   $('time-total').textContent = formatTime(song ? song.duration : 0);
+  $('time-now').textContent = '0:00';
+  setFill($('seek'), 0);
   updatePlayButton();
   highlightPlaying();
 }
 
+/** The play button shows play or pause (CSS swaps the two icons using the body class). */
 function updatePlayButton() {
-  $('play-btn').innerHTML = audio.paused ? '&#9654;' : '&#10074;&#10074;';
-  document.body.classList.toggle('is-playing', !audio.paused);   // makes the little bars move
+  document.body.classList.toggle('is-playing', !audio.paused);   // also makes the little bars move
+}
+
+/** The repeat icon is lit when repeat is on, with a small "1" for repeat one. */
+function showRepeat(mode) {
+  const b = $('repeat-btn');
+  b.classList.toggle('on', mode !== 'off');
+  b.classList.toggle('one', mode === 'one');
+  b.title = 'Repeat: ' + mode;
+  b.setAttribute('aria-label', 'Repeat: ' + mode);
 }
 
 /** Ask Java to do something with the player, then play what it says. Lists are redrawn so play counts update. */
@@ -274,7 +302,11 @@ audio.addEventListener('pause', updatePlayButton);
 
 audio.addEventListener('timeupdate', () => {
   $('time-now').textContent = formatTime(audio.currentTime);
-  if (isFinite(audio.duration)) $('seek').value = (audio.currentTime / audio.duration) * 100;
+  if (isFinite(audio.duration) && audio.duration > 0) {
+    const fraction = audio.currentTime / audio.duration;
+    $('seek').value = fraction * 100;
+    setFill($('seek'), fraction);
+  }
 });
 
 // The real file's length can differ from what Java had saved: tell Java the real one.
@@ -406,13 +438,31 @@ $('delete-btn').addEventListener('click', () => run(async () => {
 
 $('shuffle-btn').addEventListener('click', () => run(async () => {
   await api('playlist/shuffle', { id: state.view.id }, true);
+  $('sort-field').value = '';          // no longer sorted
   await loadView();
 }));
 
-$('sort-btn').addEventListener('click', () => run(async () => {
-  await api('playlist/sort', { id: state.view.id, field: $('sort-field').value, order: $('sort-order').value }, true);
-  await loadView();
-}));
+// Sorting: picking a field sorts straight away; the arrow button flips the order (and re-sorts if a field is picked).
+function sortNow() {
+  const field = $('sort-field').value;
+  if (!field) return Promise.resolve();
+  return run(async () => {
+    await api('playlist/sort', { id: state.view.id, field, order: $('sort-order-btn').dataset.order }, true);
+    await loadView();
+  });
+}
+
+$('sort-field').addEventListener('change', sortNow);
+
+$('sort-order-btn').addEventListener('click', () => {
+  const b = $('sort-order-btn');
+  const desc = b.dataset.order === 'asc';
+  b.dataset.order = desc ? 'desc' : 'asc';
+  b.classList.toggle('desc', desc);
+  b.title = desc ? 'Descending: Z to A, high to low' : 'Ascending: A to Z, low to high';
+  b.setAttribute('aria-label', desc ? 'Descending' : 'Ascending');
+  sortNow();
+});
 
 // Search: ask Java again a moment after you stop typing.
 let searchTimer = 0;
@@ -435,14 +485,24 @@ $('repeat-btn').addEventListener('click', () => run(async () => {
   const order = ['off', 'all', 'one'];
   const mode = order[(order.indexOf(state.player.repeat) + 1) % order.length];
   state.player = await api('player/repeat', { mode }, true);
-  $('repeat-btn').textContent = 'Repeat: ' + mode;
+  showRepeat(mode);
 }));
 
 $('seek').addEventListener('input', () => {
+  setFill($('seek'), $('seek').value / 100);
   if (isFinite(audio.duration)) audio.currentTime = ($('seek').value / 100) * audio.duration;
 });
-$('volume').addEventListener('input', () => { audio.volume = Number($('volume').value); });
+$('volume').addEventListener('input', () => {
+  audio.volume = Number($('volume').value);
+  setFill($('volume'), audio.volume);
+});
 audio.volume = 0.8;
+setFill($('volume'), audio.volume);
+
+// The table header sticks just below the toolbar, so it needs to know how tall the toolbar is.
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--toolbar-h', $('toolbar').offsetHeight + 'px');
+}).observe($('toolbar'));
 
 // Start: load the sidebar, the All Songs list and whatever was playing last time.
 run(async () => {
