@@ -168,6 +168,16 @@ public class Tests {
             equal(before + 1, e.song(2).playCount, "play count kept");
         });
 
+        test("most played: most plays first, ties by title, unplayed songs left out", () -> {
+            MusicEngine e = fresh();
+            for (int i = 0; i < 3; i++) e.recordPlay(5);      // Tu Aake Dekhle x3
+            for (int i = 0; i < 2; i++) e.recordPlay(3);      // Blinding Lights x2
+            for (int i = 0; i < 2; i++) e.recordPlay(8);      // Attention x2 (comes before Blinding Lights by title)
+            equal(List.of(5, 8, 3), ids(e.topSongs(10)), "order");
+            equal(List.of(5, 8), ids(e.topSongs(2)), "limit");
+            equal(0, fresh().topSongs(10).size(), "nothing played yet");
+        });
+
         // ---- 5. search
         test("search finds by title or artist, ignoring case", () -> {
             MusicEngine e = fresh();

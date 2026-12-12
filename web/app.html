@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VYBE</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%238b6cff'/%3E%3Cpath d='M13 22V10l10-2v11' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='10.500' cy='22' r='2.500' fill='white'/%3E%3Ccircle cx='20.500' cy='19' r='2.500' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app">
+
+    <!-- ============ Left: library and playlists ============ -->
+    <aside class="sidebar">
+      <h1 class="logo"><a href="/" title="Back to the start page">VYBE</a></h1>
+
+      <nav>
+        <h2>Library</h2>
+        <ul id="library-list">
+          <li><button data-view="home">
+            <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+            <span>Home</span></button></li>
+          <li><button data-view="playlist" data-id="-1">
+            <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span>All Songs</span></button></li>
+          <li><button data-view="playlist" data-id="-2">
+            <svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>
+            <span>Liked Songs</span></button></li>
+          <li><button data-view="recent">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>Recently Played</span></button></li>
+          <li><button data-view="queue">
+            <svg viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h8M19 15v6M16 18h6"/></svg>
+            <span>Queue</span></button></li>
+        </ul>
+
+        <h2>Playlists <button id="new-playlist" class="small" title="New playlist">+ New</button></h2>
+        <ul id="playlist-list"></ul>
+      </nav>
+    </aside>
+
+    <!-- ============ Middle: the songs of the open list ============ -->
+    <main class="main">
+      <header class="banner">
+        <div id="list-cover" class="big-cover"></div>
+        <div>
+          <p class="kicker" id="list-kind">Playlist</p>
+          <h2 id="list-title">All Songs</h2>
+          <p id="list-info" class="muted"></p>
+        </div>
+        <!-- Plays the open list from its first song; pauses / carries on if this list is already playing -->
+        <button id="play-all-btn" class="play-all" title="Play this list" aria-label="Play this list">
+          <svg class="icon solid i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          <svg class="icon solid i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+        </button>
+      </header>
+
+      <div class="toolbar" id="toolbar">
+        <div class="search-box">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Search by title or artist" autocomplete="off">
+          <kbd title="Press / to search">/</kbd>
+        </div>
+        <div id="list-actions" class="actions">
+          <button id="shuffle-btn" class="with-icon" title="Shuffle the order of this list">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            Shuffle</button>
+          <div class="sort">
+            <!-- Sorts as soon as a field is picked. "Sort by" shows again once the order is no longer sorted. -->
+            <select id="sort-field" aria-label="Sort by">
+              <option value="" selected disabled hidden>Sort by</option>
+              <option value="title">Title</option>
+              <option value="artist">Artist</option>
+              <option value="album">Album</option>
+              <option value="genre">Genre</option>
+              <option value="year">Year</option>
+              <option value="duration">Length</option>
+              <option value="plays">Most played</option>
+              <option value="added">Date added</option>
+            </select>
+            <button id="sort-order-btn" class="icon-btn" data-order="asc" title="Ascending: A to Z, low to high" aria-label="Ascending">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
+          <button id="rename-btn" class="icon-btn" title="Rename playlist" aria-label="Rename playlist">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>
+          </button>
+          <button id="delete-btn" class="icon-btn danger" title="Delete playlist" aria-label="Delete playlist">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+          </button>
+        </div>
+        <!-- Only shown on Recently Played -->
+        <button id="clear-recent-btn" class="with-icon danger" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+          Clear history</button>
+      </div>
+
+      <div id="content"></div>
+    </main>
+
+    <!-- ============ Bottom: the player ============ -->
+    <footer class="player">
+      <div class="now">
+        <div id="now-cover"></div>
+        <div class="now-text">
+          <div id="now-title">Nothing playing</div>
+          <div id="now-artist" class="muted"></div>
+        </div>
+        <button id="now-like" class="icon-btn" title="Like" aria-label="Like" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>
+        </button>
+      </div>
+
+      <div class="controls">
+        <div class="buttons">
+          <!-- Empty space on the left balances the repeat button on the right, so Play stays centred. -->
+          <span class="spacer"></span>
+          <button id="prev-btn" title="Previous (Shift + ←)" aria-label="Previous">
+            <svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5.5v13L9.5 12z"/></svg>
+          </button>
+          <button id="play-btn" class="play" title="Play / pause (Space)" aria-label="Play / pause">
+            <svg class="icon solid i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+            <svg class="icon solid i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+          </button>
+          <button id="next-btn" title="Next (Shift + →)" aria-label="Next">
+            <svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5.5v13l9.5-6.5z"/></svg>
+          </button>
+          <button id="repeat-btn" title="Repeat: off" aria-label="Repeat: off">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+            <span class="badge">1</span>
+          </button>
+        </div>
+        <div class="progress">
+          <span id="time-now">0:00</span>
+          <input id="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="Seek">
+          <span id="time-total">0:00</span>
+        </div>
+      </div>
+
+      <div class="volume">
+        <button id="mute-btn" class="icon-btn" title="Mute" aria-label="Mute">
+          <svg class="icon i-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+          <svg class="icon i-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+        </button>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume">
+      </div>
+    </footer>
+  </div>
+
+  <!-- Pop-up used for "New playlist" and "Rename" -->
+  <dialog id="name-dialog">
+    <form method="dialog">
+      <h3 id="name-dialog-title">New playlist</h3>
+      <input id="name-input" maxlength="40" required>
+      <!-- Save comes first so pressing Enter saves; CSS shows it on the right. -->
+      <div class="dialog-buttons">
+        <button value="ok" class="primary">Save</button>
+        <button value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pop-up used for "Add to playlist" -->
+  <dialog id="add-dialog">
+    <form method="dialog">
+      <h3>Add to playlist</h3>
+      <div id="add-choices"></div>
+      <div class="dialog-buttons">
+        <button value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <audio id="audio" preload="auto"></audio>
+  <script src="js/app.js"></script>
+</body>
+</html>

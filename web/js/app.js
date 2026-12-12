@@ -7,7 +7,7 @@
 //   1. Talking to Java       api()
 //   2. Small helpers         $, esc, formatTime, toast
 //   3. Sidebar               the list of playlists
-//   4. Main area             songs of a playlist, recently played, queue
+//   4. Main area             Home page, songs of a playlist, recently played, queue
 //   5. Player                the <audio> element, play / next / previous / repeat
 //   6. Buttons and events    what happens when you click things
 
@@ -72,6 +72,10 @@ function icon(name) {
   return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 }
 
+/** Play and pause icons together; CSS shows one of them. */
+const PLAY_ICONS = '<svg class="icon solid i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>'
+  + '<svg class="icon solid i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+
 /** Colours a slider up to its value (the CSS reads --fill). */
 function setFill(slider, fraction) {
   slider.style.setProperty('--fill', (Math.min(1, Math.max(0, fraction)) * 100).toFixed(2) + '%');
@@ -98,7 +102,7 @@ async function run(action) {
 // ==================================================================== 3. Sidebar
 
 const state = {
-  view: { type: 'playlist', id: -1 },   // what the main area shows: playlist | recent | queue
+  view: { type: 'home' },               // what the main area shows: home | playlist | recent | queue
   playlists: [],                        // every playlist (summary only)
   current: null,                        // the playlist shown right now (with its songs)
   player: null,                         // what Java says is playing
@@ -129,7 +133,7 @@ function markActiveInSidebar() {
 
 // ==================================================================== 4. Main area
 
-/** Opens a list in the main area: { type: 'playlist', id } or { type: 'recent' } or { type: 'queue' }. */
+/** Opens a page in the main area: { type: 'home' }, { type: 'playlist', id }, { type: 'recent' } or { type: 'queue' }. */
 async function openView(view) {
   state.view = view;
   $('search').value = '';
@@ -142,13 +146,20 @@ async function openView(view) {
 async function loadView() {
   const v = state.view;
   const q = $('search').value;
+  $('toolbar').hidden = v.type === 'home';
   $('search').parentElement.hidden = v.type === 'queue';
   $('list-actions').hidden = v.type !== 'playlist';
   $('clear-recent-btn').hidden = v.type !== 'recent';
-  $('play-all-btn').hidden = v.type === 'queue';
+  $('play-all-btn').hidden = v.type === 'queue' || v.type === 'home';
 
   let songs = [];
-  if (v.type === 'playlist') {
+  if (v.type === 'home') {
+    const data = await api('home');
+    const playing = state.player && state.player.song;
+    setBanner('Home', greeting(), data.songCount + ' songs · ' + data.playlistCount + ' playlists · pick up where you left off',
+      260, playing, '♪');
+    $('content').innerHTML = homeHtml(data);
+  } else if (v.type === 'playlist') {
     const p = await api('playlist', { id: v.id, q });
     state.current = p;
     songs = p.songs;
@@ -174,15 +185,89 @@ async function loadView() {
   highlightPlaying();
 }
 
-/** The coloured banner at the top: a big cover, the kind of list, its name and a line of info. */
-function setBanner(kind, title, info, hue, coverSong) {
+/** The coloured banner at the top: a big cover (or a letter), the kind of list, its name and a line of info. */
+function setBanner(kind, title, info, hue, coverSong, letter = title.charAt(0)) {
   $('list-kind').textContent = kind;
   $('list-title').textContent = title;
   $('list-info').textContent = info;
   document.querySelector('.banner').style.setProperty('--hue', hue);
   $('list-cover').innerHTML = coverSong && coverSong.cover
     ? `<img src="${esc(coverSong.cover)}" alt="">`
-    : `<span>${esc(title.charAt(0))}</span>`;
+    : `<span>${esc(letter)}</span>`;
+}
+
+// ---- Home page
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 5) return 'Good night';
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/**
+ * The Home page: a tile per playlist (click to open, round button to play it),
+ * then rows of recently played and most played songs (click a card to play it).
+ */
+function homeHtml(data) {
+  const tiles = data.playlists.map((p) => `
+    <div class="quick" data-list-id="${p.id}">
+      <button class="quick-open" data-open-list="${p.id}" title="Open ${esc(p.name)}">
+        ${p.cover
+          ? `<img class="quick-art" src="${esc(p.cover)}" alt="" loading="lazy">`
+          : `<span class="quick-art tile" style="--hue:${hueFor(p.id)}">${esc(p.name.charAt(0))}</span>`}
+        <span class="quick-text">
+          <span class="quick-name">${esc(p.name)}</span>
+          <span class="muted">${p.count} ${p.count === 1 ? 'song' : 'songs'}</span>
+        </span>
+      </button>
+      <button class="round-play" data-play-list="${p.id}" data-first="${p.firstSongId ?? ''}"
+        title="Play ${esc(p.name)}" aria-label="Play ${esc(p.name)}">${PLAY_ICONS}</button>
+    </div>`).join('');
+
+  const cards = (songs, emptyText) => songs.length
+    ? '<div class="cards">' + songs.map((s) => `
+        <button class="card" data-play-song="${s.id}" title="Play ${esc(s.title)}">
+          <span class="card-art">${coverHtml(s, 'card-img')}<span class="round-play" aria-hidden="true">${PLAY_ICONS}</span></span>
+          <span class="card-title">${esc(s.title)}</span>
+          <span class="muted card-artist">${esc(s.artist)}</span>
+        </button>`).join('') + '</div>'
+    : `<p class="muted empty">${emptyText}</p>`;
+
+  return `
+    <section class="home-section"><div class="quick-grid">${tiles}</div></section>
+    <section class="home-section">
+      <div class="section-head">
+        <h3>Recently played</h3>
+        ${data.recent.length ? '<button class="small" data-open-view="recent">Show all</button>' : ''}
+      </div>
+      ${cards(data.recent, 'Songs you play will show up here.')}
+    </section>
+    <section class="home-section">
+      <div class="section-head"><h3>Your most played</h3></div>
+      ${cards(data.top, 'Play a few songs and your favourites will show up here.')}
+    </section>`;
+}
+
+/** A click on the Home page: open a playlist, play a playlist, play a song, or open Recently Played. */
+async function homeAction(el) {
+  const d = el.dataset;
+  if (d.playList !== undefined) {
+    const id = Number(d.playList);
+    const p = state.player;
+    if (p && p.song && p.playlistId === id && audio.getAttribute('src')) return togglePlay();   // already playing
+    if (!d.first) return toast('No songs in this playlist yet');
+    await playerAction('player/play', { playlistId: id, songId: d.first });
+  } else if (d.openList !== undefined) {
+    await openView({ type: 'playlist', id: Number(d.openList) });
+  } else if (d.playSong !== undefined) {
+    const p = state.player;
+    if (p && p.song && p.song.id === Number(d.playSong) && audio.getAttribute('src')) return togglePlay();
+    await playerAction('player/play', { playlistId: -1, songId: d.playSong });   // plays on through All Songs
+  } else if (d.openView) {
+    await openView({ type: d.openView });
+  }
 }
 
 /** A table of songs. canRemove adds a "Remove" button (only in your own playlists). */
@@ -246,6 +331,15 @@ function highlightPlaying() {
     row.classList.toggle('playing', Number(row.dataset.songId) === id);
   });
   document.querySelector('.banner').classList.toggle('active-list', isOpenListPlaying());
+
+  // Home page: the card of the playing song, and the tile of the playlist it plays from.
+  document.querySelectorAll('.card[data-play-song]').forEach((card) => {
+    card.classList.toggle('playing', Number(card.dataset.playSong) === id);
+  });
+  const listId = state.player && state.player.song ? state.player.playlistId : null;
+  document.querySelectorAll('.quick[data-list-id]').forEach((tile) => {
+    tile.classList.toggle('active-list', Number(tile.dataset.listId) === listId);
+  });
 }
 
 /** True if the player is moving through the playlist that is open in the main area. */
@@ -392,6 +486,9 @@ document.querySelector('.sidebar').addEventListener('click', (e) => {
 
 // Songs: the buttons on a row, or click the row itself to play the song.
 $('content').addEventListener('click', (e) => {
+  const home = e.target.closest('[data-play-list], [data-open-list], [data-play-song], [data-open-view]');
+  if (home) return run(() => homeAction(home));
+
   const button = e.target.closest('button[data-action]');
   const row = e.target.closest('tr[data-song-id]');
   const songId = row ? Number(row.dataset.songId) : null;
@@ -628,9 +725,13 @@ document.addEventListener('keydown', (e) => {
   } else if (e.shiftKey && e.key === 'ArrowLeft') {
     e.preventDefault();
     run(() => playerAction('player/previous'));
-  } else if (e.key === '/' && !$('search').parentElement.hidden) {
+  } else if (e.key === '/') {
+    // On pages without a search box (Home, Queue) this opens All Songs first.
     e.preventDefault();
-    $('search').focus();
+    run(async () => {
+      if ($('toolbar').hidden || $('search').parentElement.hidden) await openView({ type: 'playlist', id: -1 });
+      $('search').focus();
+    });
   }
 });
 
@@ -652,9 +753,9 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--toolbar-h', $('toolbar').offsetHeight + 'px');
 }).observe($('toolbar'));
 
-// Start: load the sidebar, the All Songs list and whatever was playing last time.
+// Start: load the sidebar, whatever was playing last time, and the Home page.
 run(async () => {
   await loadSidebar();
   applyPlayer(await api('player'), false);
-  await openView({ type: 'playlist', id: -1 });
+  await openView({ type: 'home' });
 });

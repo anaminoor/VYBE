@@ -259,6 +259,19 @@ public class MusicEngine {
         return s;
     }
 
+    // ------------------------------------------------------------------ extra: most played (Home page)
+
+    /** The most played songs, most plays first; ties in title order. Songs never played are left out. */
+    public List<Song> topSongs(int limit) {
+        List<Song> out = new ArrayList<>();
+        for (Song s : songs.values()) {
+            if (s.playCount > 0) out.add(s);
+        }
+        out.sort(Comparator.comparingInt((Song s) -> s.playCount).reversed()
+                .thenComparing(s -> s.title.toLowerCase()));
+        return out.size() > limit ? new ArrayList<>(out.subList(0, limit)) : out;
+    }
+
     /** The browser measured a song's real length from its audio file. */
     public Song setDuration(int id, int seconds) { return library.setDuration(id, seconds); }
 }

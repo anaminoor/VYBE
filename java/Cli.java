@@ -151,6 +151,7 @@ public class Cli {
                 return true;
             }
             case "recent" -> printSongs("Recently played", engine.recentSongs(rest));
+            case "top" -> printSongs("Most played", engine.topSongs(10));
             case "clear-recent" -> {
                 engine.recentClear();
                 System.out.println("Recently played cleared.");
@@ -213,6 +214,7 @@ public class Cli {
               queue add <song>... / queue remove <pos> / queue clear
               recent [text]                recently played
               clear-recent                 empty the recently played list
+              top                          your 10 most played songs
               quit""");
     }
 

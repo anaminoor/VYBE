@@ -218,6 +218,8 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
   color: transparent;
 }
 
+.logo a { color: inherit; text-decoration: none; }
+
 .sidebar h2 {
   display: flex;
   justify-content: space-between;
@@ -482,6 +484,119 @@ tr.playing .eq { display: inline-flex; }
 @media (hover: hover) {
   .row-actions button { opacity: 0; }
   tr:hover .row-actions button, .row-actions button.liked, .row-actions button:focus-visible { opacity: 1; }
+}
+
+/* ---------- Home page ---------- */
+
+.home-section { margin: 4px 0 32px; }
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.section-head h3 { margin: 0; font-size: 20px; font-weight: 700; }
+
+/* Round gradient play button used on tiles and cards; it rises into view on hover */
+.round-play {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity var(--ease), transform var(--ease);
+}
+.round-play .icon { width: 20px; height: 20px; }
+.round-play .i-pause { display: none; }
+
+/* Playlist tiles: picture on the left, name, and a play button on the right */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.quick { position: relative; }
+
+.quick-open {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 0 64px 0 0;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: rgb(255 255 255 / 0.05);
+}
+.quick-open:hover { background: rgb(255 255 255 / 0.1); border-color: transparent; }
+
+.quick-art { display: block; width: 64px; height: 64px; flex: none; object-fit: cover; font-size: 24px; }
+.quick-art.tile { display: grid; }
+.quick-text { display: flex; flex-direction: column; min-width: 0; }
+.quick-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-text .muted { font-size: 12px; }
+
+.quick .round-play { position: absolute; right: 10px; top: 50%; margin-top: -22px; }
+
+/* Song cards: a big cover, then title and artist */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--panel);
+}
+.card:hover { background: var(--panel-2); border-color: transparent; }
+
+.card-art { position: relative; display: block; margin-bottom: 10px; }
+.card-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  font-size: 40px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+.card-img.tile { display: grid; }
+.card .round-play { position: absolute; right: 8px; bottom: 8px; }
+
+.card-title, .card-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-title { font-weight: 600; }
+.card-artist { font-size: 12px; }
+.card.playing .card-title { color: var(--accent); }
+
+/* Show the play button on hover, on keyboard focus, and on whatever is playing */
+.quick:hover .round-play, .quick:focus-within .round-play, .quick.active-list .round-play,
+.card:hover .round-play, .card:focus-visible .round-play, .card.playing .round-play { opacity: 1; transform: none; }
+
+/* ...and it shows pause while that playlist / song is playing */
+.is-playing .quick.active-list .round-play .i-play, .is-playing .card.playing .round-play .i-play { display: none; }
+.is-playing .quick.active-list .round-play .i-pause, .is-playing .card.playing .round-play .i-pause { display: block; }
+
+/* Touch screens have no hover, so the play buttons are always shown */
+@media (hover: none) {
+  .round-play { opacity: 1; transform: none; }
 }
 
 /* ---------- Queue page ---------- */

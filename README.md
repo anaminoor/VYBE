@@ -17,6 +17,7 @@ java --enable-native-access=ALL-UNNAMED -cp "lib/*" java/Main.java
 ```
 
 Then open <http://localhost:8080>. Or just double-click `run.bat`.
+That shows the start page; **Start listening** opens the player (`/app.html`), which opens on its Home page.
 The `-cp "lib/*"` part is needed so Java can find the SQLite driver; `--enable-native-access` only hides a harmless warning.
 
 Older Java (17 to 21): compile first, then run:
@@ -96,11 +97,19 @@ Lyrics are not shown (they are not part of the project).
 | Repeat off / all / one | `PlaybackState.next(auto)`, `setRepeat` | wraps round the list |
 | Liked songs | `MusicEngine.toggleLike` | a built-in playlist |
 | Clear recently played | `PlaybackState.recentClear` (`/api/recent/clear`, `clear-recent` in the terminal) | empties the `ArrayDeque`; play counts are kept |
+| Home page: most played | `MusicEngine.topSongs` (`/api/home` via `Json.home`, `top` in the terminal) | every song with plays, sorted by a `Comparator` (most plays first, then title) |
 | Real audio and covers | `MediaFiles` | finds each song's files in `songs/` by name; streams them in pieces (HTTP Range) so the browser can seek |
 | Saving (SQL database) | `DataStore` | SQLite database `data/music.db` through JDBC; each save is one transaction |
 
-The page has three parts: a sidebar (All Songs, Liked Songs, Recently Played, Queue and your playlists),
-the song list in the middle (with Shuffle, Sort, Rename, Delete and a search box), and a player bar along the bottom.
+**The start page** (`index.html`) introduces VYBE: a wall of your album covers, the number of songs, playlists and
+minutes (asked from Java), the six features, and buttons into the player. The VYBE logo in the player leads back to it.
+
+**The player** (`app.html`) has three parts: a sidebar (Home, All Songs, Liked Songs, Recently Played, Queue and your playlists),
+the main area in the middle, and a player bar along the bottom.
+
+**Home** is the first thing the player shows: a greeting, a tile for every playlist (click it to open it, or use its round
+button to play it from the top), and rows of recently played and most played songs (click a card to play it).
+The other pages show a song list (with Shuffle, Sort, Rename, Delete and a search box).
 Click a song to play it. Each song row has icon buttons to like it, add it to a playlist, queue it, or remove it from the playlist
 (point at a button to see what it does).
 
@@ -122,7 +131,7 @@ Small extras on the page (they only change the screen, so they live in `app.js`)
 ```
  Browser (web/)                      Java (java/)
  +-----------------+  HTTP + JSON   +-----------+     +----------------------------------+
- | index.html      |  <---------->  |  Server   | --> | MusicEngine  (playlists, search, |
+ | app.html        |  <---------->  |  Server   | --> | MusicEngine  (playlists, search, |
  | app.js          |                |  Json     |     |   sort, shuffle, likes)          |
  | (draws, no      |                +-----------+     |    +-- Library      (songs)      |
  |  playlist logic)|                      |           |    +-- PlaybackState (player)    |
@@ -167,7 +176,7 @@ java --enable-native-access=ALL-UNNAMED -cp "lib/*" java/Tests.java
 
 Plain Java (no test library; the SQLite driver is used for the save / load test). Each test starts from a fresh engine with the 9 sample songs and prints PASS or FAIL.
 They cover add / remove, next / previous with every repeat mode, the FIFO queue, shuffle, recently played
-(and clearing it), search, every sort field, liked songs and a save / load round trip.
+(and clearing it), search, every sort field, liked songs, most played and a save / load round trip.
 
 ## Files
 
@@ -182,10 +191,13 @@ java/   Main.java             starts the website, or the terminal version with "
         Json.java             turns data into JSON for the page
         MediaFiles.java       real audio and covers from the songs folder
         Cli.java              the terminal version (typed commands, no sound)
-        Tests.java            16 tests (see Tests above)
-web/    index.html            page layout
-        css/style.css         the design (one dark theme)
-        js/app.js             the whole page: calls Java, draws the lists, plays the audio
+        Tests.java            17 tests (see Tests above)
+web/    index.html            the start page
+        app.html              the player's page layout
+        css/style.css         the design (one dark theme), shared by both pages
+        css/landing.css       the start page's layout
+        js/app.js             the whole player: calls Java, draws the lists, plays the audio
+        js/landing.js         fills the start page with covers and numbers from Java
         fonts/                Inter font and its licence
 songs/  Songs.txt (the list), HOW-TO-ADD-FILES.txt, and your audio / cover files
 data/   music.db is created on first run; delete it to reset to the sample data

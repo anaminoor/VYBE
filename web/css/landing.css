@@ -1,0 +1,261 @@
+/* landing.css - the start page (index.html). Colours, font and .tile come from style.css. */
+
+.landing { overflow-x: hidden; }
+
+/* Two big soft colour glows behind everything */
+.glow {
+  position: fixed;
+  z-index: -1;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none;
+}
+.glow-1 { top: -220px; left: -180px; background: var(--accent); opacity: 0.35; }
+.glow-2 { bottom: -260px; right: -180px; background: var(--accent-2); opacity: 0.22; }
+
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
+
+/* ---------- Links that look like buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform var(--ease), box-shadow var(--ease), border-color var(--ease), background var(--ease);
+}
+.btn:hover { border-color: var(--accent); }
+
+.btn.primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  box-shadow: 0 8px 28px rgb(139 108 255 / 0.4);
+}
+.btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgb(139 108 255 / 0.55); }
+
+.btn.ghost { background: rgb(255 255 255 / 0.04); }
+.btn.big { padding: 14px 26px; font-size: 16px; }
+
+.btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--ease);
+}
+.btn:hover svg { transform: translateX(3px); }
+
+/* ---------- Top bar ---------- */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 22px 28px;
+}
+
+.top .logo { margin: 0; font-size: 26px; text-decoration: none; }
+
+.top nav { display: flex; align-items: center; gap: 24px; }
+.top nav a:not(.btn) { color: var(--muted); font-weight: 500; text-decoration: none; transition: color var(--ease); }
+.top nav a:not(.btn):hover { color: var(--text); }
+
+main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
+
+/* ---------- Intro ---------- */
+
+.hero {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: 48px;
+  min-height: calc(100vh - 90px);
+  padding: 10px 0 60px;
+}
+
+/* The text slides up into place when the page opens */
+.hero-text > * { animation: rise 700ms ease both; }
+.hero-text > :nth-child(2) { animation-delay: 80ms; }
+.hero-text > :nth-child(3) { animation-delay: 160ms; }
+.hero-text > :nth-child(4) { animation-delay: 240ms; }
+.hero-text > :nth-child(5) { animation-delay: 320ms; }
+
+@keyframes rise {
+  from { opacity: 0; translate: 0 18px; }
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 22px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Three little bouncing bars, like the playing song in the player */
+.eq-mini { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.eq-mini i { width: 3px; height: 40%; border-radius: 2px; background: var(--accent); animation: bounce 0.9s ease-in-out infinite; }
+.eq-mini i:nth-child(2) { animation-delay: -0.3s; }
+.eq-mini i:nth-child(3) { animation-delay: -0.6s; }
+
+.hero h1 {
+  margin: 0 0 20px;
+  font-size: clamp(44px, 6.4vw, 84px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+
+.grad {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2) 60%, #ff8ad8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lead { max-width: 470px; margin: 0 0 30px; color: var(--muted); font-size: 18px; line-height: 1.6; }
+
+.cta { display: flex; flex-wrap: wrap; gap: 12px; }
+
+.stats { display: flex; gap: 40px; margin: 44px 0 0; padding: 0; list-style: none; }
+.stats strong { display: block; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stats span { color: var(--muted); font-size: 13px; }
+
+/* The wall of album covers: tilted in 3D, the middle column a little lower, floating gently */
+.hero-art { display: grid; place-items: center; perspective: 1200px; }
+
+.mosaic {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  width: min(100%, 480px);
+  transform: rotateY(-14deg) rotateX(6deg) rotate(-4deg);
+  animation: float 8s ease-in-out infinite;
+}
+
+.mosaic > * {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 16px;
+  object-fit: cover;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.55);
+  animation: rise 700ms ease both;
+}
+.mosaic > :nth-child(3n + 2) { margin-top: 28px; margin-bottom: -28px; }
+.mosaic .tile { font-size: 40px; }
+
+@keyframes float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -14px; }
+}
+
+/* ---------- Features ---------- */
+
+.features { padding: 40px 0 90px; scroll-margin-top: 20px; }
+
+.features h2, .closing h2 {
+  margin: 0 0 10px;
+  font-size: clamp(30px, 4vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+.sub { margin: 0 0 40px; font-size: 16px; text-align: center; }
+
+.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+
+.feature {
+  padding: 26px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgb(24 24 31 / 0.7);
+  backdrop-filter: blur(6px);
+  transition: transform var(--ease), border-color var(--ease);
+}
+.feature:hover { transform: translateY(-4px); border-color: rgb(139 108 255 / 0.5); }
+
+.f-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, hsl(var(--hue) 70% 55%), hsl(calc(var(--hue) + 40) 70% 40%));
+}
+
+.f-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.feature h3 { margin: 0 0 6px; font-size: 18px; }
+.feature p { margin: 0; color: var(--muted); line-height: 1.55; }
+
+/* ---------- Last call and footer ---------- */
+
+.closing {
+  margin: 0 0 80px;
+  padding: 60px 28px;
+  border-radius: 28px;
+  background: linear-gradient(135deg, hsl(260 55% 32%), hsl(305 50% 28%));
+  text-align: center;
+}
+.closing h2 { margin-bottom: 26px; }
+.closing .btn.primary { background: #fff; color: #1d1236; box-shadow: 0 10px 30px rgb(0 0 0 / 0.35); }
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 26px 28px 40px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------- Smaller screens ---------- */
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 56px; padding-top: 30px; }
+  .mosaic { width: min(100%, 360px); }
+  .feature-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 600px) {
+  .top { padding: 16px 20px; }
+  .top nav a:not(.btn) { display: none; }
+  main { padding: 0 20px; }
+  .stats { gap: 24px; }
+  .stats strong { font-size: 24px; }
+  .feature-grid { grid-template-columns: minmax(0, 1fr); }
+  .closing { padding: 44px 20px; }
+  .foot { padding: 22px 20px 32px; }
+}

@@ -1,3 +1,4 @@
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
@@ -102,6 +103,40 @@ public class Json {
 
     static String recent(List<Song> songs) {
         return obj("songs", songs(songs));
+    }
+
+    // ------------------------------------------------------------------ home page
+
+    static final int HOME_ROW = 6;   // songs per row on the Home page
+
+    /** Everything the Home page shows: a tile per playlist, recently played and most played. */
+    static String home(MusicEngine e) {
+        List<Playlist> tiles = new ArrayList<>();
+        tiles.add(e.playlist(MusicEngine.LIBRARY_ID));
+        tiles.add(e.playlist(MusicEngine.LIKED_ID));
+        tiles.addAll(e.userPlaylists());
+
+        List<Song> recent = e.recentSongs("");
+        if (recent.size() > HOME_ROW) recent = recent.subList(0, HOME_ROW);
+
+        return obj("songCount", e.songs.size(), "playlistCount", e.userPlaylists().size(),
+                "playlists", list(tiles, p -> homeTile(p, e)),
+                "recent", songs(recent),
+                "top", songs(e.topSongs(HOME_ROW)));
+    }
+
+    /** A playlist's summary plus its first song (for the play button) and the first cover found in it. */
+    private static String homeTile(Playlist p, MusicEngine e) {
+        Integer firstSongId = p.songIds.isEmpty() ? null : p.songIds.get(0);
+        String cover = null;
+        for (int id : p.songIds) {
+            Song s = e.songs.get(id);
+            if (s != null && media != null) cover = media.coverUrl(s);
+            if (cover != null) break;
+        }
+        String summary = summary(p, e);
+        return summary.substring(0, summary.length() - 1)
+                + ",\"firstSongId\":" + firstSongId + ",\"cover\":" + str(cover) + "}";
     }
 
     // ------------------------------------------------------------------ player and queue

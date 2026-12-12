@@ -92,6 +92,8 @@ public class Server {
                 return Json.player(engine, false);
             case "queue":
                 return Json.queue(engine);
+            case "home":
+                return Json.home(engine);
         }
 
         // ---- everything below changes data: POST only, and saved to disk afterwards
