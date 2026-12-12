@@ -102,6 +102,7 @@ const state = {
   playlists: [],                        // every playlist (summary only)
   current: null,                        // the playlist shown right now (with its songs)
   player: null,                         // what Java says is playing
+  firstSongId: null,                    // first song of the open list, for the banner's Play button
 };
 
 async function loadSidebar() {
@@ -143,10 +144,14 @@ async function loadView() {
   const q = $('search').value;
   $('search').parentElement.hidden = v.type === 'queue';
   $('list-actions').hidden = v.type !== 'playlist';
+  $('clear-recent-btn').hidden = v.type !== 'recent';
+  $('play-all-btn').hidden = v.type === 'queue';
 
+  let songs = [];
   if (v.type === 'playlist') {
     const p = await api('playlist', { id: v.id, q });
     state.current = p;
+    songs = p.songs;
     setBanner(p.builtIn ? 'Collection' : 'Playlist', p.name,
       p.count + ' songs · ' + formatTime(p.duration), hueFor(p.id), p.songs.find((s) => s.cover));
     $('rename-btn').hidden = p.builtIn;
@@ -154,14 +159,18 @@ async function loadView() {
     $('content').innerHTML = songTable(p.songs, !p.builtIn);
   } else if (v.type === 'recent') {
     const data = await api('recent', { q });
+    songs = data.songs;
     setBanner('History', 'Recently Played', 'Newest first, up to 20 songs', 200, data.songs[0]);
     $('content').innerHTML = songTable(data.songs, false);
+    $('clear-recent-btn').disabled = !data.songs.length && !q;
   } else {
     const data = await api('queue');
     setBanner('Up next', 'Queue', 'Songs you add with "Queue" play first, then the playlist carries on',
       150, data.current);
     $('content').innerHTML = queueHtml(data);
   }
+  state.firstSongId = songs.length ? songs[0].id : null;
+  $('play-all-btn').disabled = !songs.length;
   highlightPlaying();
 }
 
@@ -230,12 +239,19 @@ function queueHtml(data) {
           <section class="box"><h3>Then from ${esc(data.playlistName)}</h3>${next}</section>`;
 }
 
-/** Marks the row of the song that is playing. */
+/** Marks the row of the song that is playing, and the banner if the open list is the one playing. */
 function highlightPlaying() {
   const id = state.player && state.player.song ? state.player.song.id : -1;
   document.querySelectorAll('tr[data-song-id]').forEach((row) => {
     row.classList.toggle('playing', Number(row.dataset.songId) === id);
   });
+  document.querySelector('.banner').classList.toggle('active-list', isOpenListPlaying());
+}
+
+/** True if the player is moving through the playlist that is open in the main area. */
+function isOpenListPlaying() {
+  const p = state.player;
+  return state.view.type === 'playlist' && !!p && !!p.song && p.playlistId === state.view.id;
 }
 
 // ==================================================================== 5. Player
@@ -267,16 +283,56 @@ function applyPlayer(player, autoplay) {
   $('now-artist').textContent = song ? song.artist + ' · from ' + player.playlistName : '';
   $('now-cover').innerHTML = coverHtml(song, 'now-art');
   showRepeat(player.repeat);
+  showNowLike();
   $('time-total').textContent = formatTime(song ? song.duration : 0);
   $('time-now').textContent = '0:00';
   setFill($('seek'), 0);
+  updateMediaSession(song);
   updatePlayButton();
   highlightPlaying();
 }
 
-/** The play button shows play or pause (CSS swaps the two icons using the body class). */
+/**
+ * The play buttons show play or pause (CSS swaps the two icons using the body class),
+ * and the browser tab shows the song while it plays.
+ */
 function updatePlayButton() {
   document.body.classList.toggle('is-playing', !audio.paused);   // also makes the little bars move
+  const song = state.player && state.player.song;
+  document.title = song && !audio.paused ? song.title + ' · ' + song.artist + ' | VYBE' : 'VYBE';
+}
+
+/** Play or pause the song that is loaded (the play button, the Space key and the media keys). */
+function togglePlay() {
+  const song = state.player && state.player.song;
+  if (!song) return toast('Click a song to play it');
+  if (!audio.getAttribute('src')) return toast('No audio file for "' + song.title + '"');
+  if (audio.paused) audio.play().catch(() => {});
+  else audio.pause();
+}
+
+/** The heart next to the playing song: filled if it is liked. */
+function showNowLike() {
+  const song = state.player && state.player.song;
+  const b = $('now-like');
+  b.hidden = !song;
+  if (!song) return;
+  b.classList.toggle('liked', song.liked);
+  b.title = song.liked ? 'Unlike' : 'Like';
+  b.setAttribute('aria-label', b.title);
+}
+
+/** Tells the browser / operating system what is playing, so media keys and the system player work. */
+function updateMediaSession(song) {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.metadata = song
+    ? new MediaMetadata({
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      artwork: song.cover ? [{ src: new URL(song.cover, location.href).href }] : [],
+    })
+    : null;
 }
 
 /** The repeat icon is lit when repeat is on, with a small "1" for repeat one. */
@@ -350,9 +406,14 @@ $('content').addEventListener('click', (e) => {
     }
 
     switch (button.dataset.action) {
-      case 'like':
-        await api('like', { songId }, true);
+      case 'like': {
+        const song = await api('like', { songId }, true);
+        if (state.player && state.player.song && state.player.song.id === songId) {
+          state.player.song.liked = song.liked;     // keep the heart in the player bar in step
+          showNowLike();
+        }
         break;
+      }
       case 'add':
         await addToPlaylist(songId);
         break;
@@ -471,16 +532,34 @@ $('search').addEventListener('input', () => {
   searchTimer = setTimeout(() => run(loadView), 200);
 });
 
+// Banner Play button: start the open list from its first song, or pause / carry on if it is already playing.
+// Recently Played is not a playlist, so its songs play from All Songs.
+$('play-all-btn').addEventListener('click', () => run(async () => {
+  if (isOpenListPlaying() && audio.getAttribute('src')) return togglePlay();
+  if (state.firstSongId === null) return toast('No songs here yet');
+  const playlistId = state.view.type === 'playlist' ? state.view.id : -1;
+  await playerAction('player/play', { playlistId, songId: state.firstSongId });
+}));
+
+$('clear-recent-btn').addEventListener('click', () => run(async () => {
+  if (!confirm('Clear your recently played list? Play counts are kept.')) return;
+  await api('recent/clear', {}, true);
+  $('search').value = '';
+  await loadView();
+  toast('Recently played cleared');
+}));
+
 // Player buttons.
-$('play-btn').addEventListener('click', () => {
-  const song = state.player && state.player.song;
-  if (!song) return toast('Click a song to play it');
-  if (!audio.getAttribute('src')) return toast('No audio file for "' + song.title + '"');
-  if (audio.paused) audio.play().catch(() => {});
-  else audio.pause();
-});
+$('play-btn').addEventListener('click', togglePlay);
 $('next-btn').addEventListener('click', () => run(() => playerAction('player/next')));
 $('prev-btn').addEventListener('click', () => run(() => playerAction('player/previous')));
+
+$('now-like').addEventListener('click', () => run(async () => {
+  const song = state.player.song;
+  song.liked = (await api('like', { songId: song.id }, true)).liked;
+  showNowLike();
+  await Promise.all([loadView(), loadSidebar()]);
+}));
 $('repeat-btn').addEventListener('click', () => run(async () => {
   const order = ['off', 'all', 'one'];
   const mode = order[(order.indexOf(state.player.repeat) + 1) % order.length];
@@ -492,12 +571,81 @@ $('seek').addEventListener('input', () => {
   setFill($('seek'), $('seek').value / 100);
   if (isFinite(audio.duration)) audio.currentTime = ($('seek').value / 100) * audio.duration;
 });
+// Volume and mute. Both are remembered in the browser (localStorage) for the next visit.
+function showVolume() {
+  const silent = audio.muted || audio.volume === 0;
+  setFill($('volume'), audio.muted ? 0 : audio.volume);
+  $('mute-btn').classList.toggle('is-muted', silent);
+  $('mute-btn').title = silent ? 'Unmute' : 'Mute';
+  $('mute-btn').setAttribute('aria-label', $('mute-btn').title);
+  try {
+    localStorage.setItem('vybe-volume', String(audio.volume));
+    localStorage.setItem('vybe-muted', audio.muted ? '1' : '0');
+  } catch (e) { /* storage blocked: the volume just isn't remembered */ }
+}
+
 $('volume').addEventListener('input', () => {
   audio.volume = Number($('volume').value);
-  setFill($('volume'), audio.volume);
+  audio.muted = false;                 // moving the slider turns the sound back on
+  showVolume();
 });
-audio.volume = 0.8;
-setFill($('volume'), audio.volume);
+
+$('mute-btn').addEventListener('click', () => {
+  if (audio.muted || audio.volume === 0) {
+    audio.muted = false;
+    if (audio.volume === 0) audio.volume = $('volume').value = 0.5;
+  } else {
+    audio.muted = true;
+  }
+  showVolume();
+});
+
+{
+  let saved = 0.8;
+  let muted = false;
+  try {
+    const v = parseFloat(localStorage.getItem('vybe-volume'));
+    if (v >= 0 && v <= 1) saved = v;
+    muted = localStorage.getItem('vybe-muted') === '1';
+  } catch (e) { /* storage blocked: use the defaults */ }
+  audio.volume = $('volume').value = saved;
+  audio.muted = muted;
+  showVolume();
+}
+
+// Keyboard shortcuts: Space = play / pause, Shift + Right / Left = next / previous, / = search.
+// They are ignored while you type in a box or a pop-up is open.
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('input, select, textarea') || document.querySelector('dialog[open]')) return;
+
+  if (e.key === ' ' && !e.target.closest('button')) {        // on a button, Space presses that button
+    e.preventDefault();
+    togglePlay();
+  } else if (e.shiftKey && e.key === 'ArrowRight') {
+    e.preventDefault();
+    run(() => playerAction('player/next'));
+  } else if (e.shiftKey && e.key === 'ArrowLeft') {
+    e.preventDefault();
+    run(() => playerAction('player/previous'));
+  } else if (e.key === '/' && !$('search').parentElement.hidden) {
+    e.preventDefault();
+    $('search').focus();
+  }
+});
+
+// Media keys on the keyboard, and the play / next / previous buttons of the operating system's media pop-up.
+if ('mediaSession' in navigator) {
+  const handlers = {
+    play: () => { if (audio.paused) togglePlay(); },
+    pause: () => audio.pause(),
+    nexttrack: () => run(() => playerAction('player/next')),
+    previoustrack: () => run(() => playerAction('player/previous')),
+  };
+  for (const [action, handler] of Object.entries(handlers)) {
+    try { navigator.mediaSession.setActionHandler(action, handler); } catch (e) { /* not supported here */ }
+  }
+}
 
 // The table header sticks just below the toolbar, so it needs to know how tall the toolbar is.
 new ResizeObserver(() => {

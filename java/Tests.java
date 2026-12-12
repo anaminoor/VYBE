@@ -158,6 +158,16 @@ public class Tests {
             equal(4, e.recentSongs("").get(0).id, "newest first");
         });
 
+        test("clearing recently played empties it but keeps play counts", () -> {
+            MusicEngine e = fresh();
+            int before = e.song(2).playCount;
+            e.recordPlay(2);
+            e.recordPlay(5);
+            e.recentClear();
+            equal(0, e.recentSongs("").size(), "recent after clear");
+            equal(before + 1, e.song(2).playCount, "play count kept");
+        });
+
         // ---- 5. search
         test("search finds by title or artist, ignoring case", () -> {
             MusicEngine e = fresh();

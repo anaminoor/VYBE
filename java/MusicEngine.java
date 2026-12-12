@@ -22,7 +22,7 @@ import java.util.function.ToIntFunction;
  *   4. Maintain recently played songs           -> recordPlay, recentSongs        (PlaybackState)
  *   5. Search songs by title or artist          -> songsOf(playlistId, query)
  *   6. Sort songs using different criteria      -> sort
- * Extras: liked songs, the "play next" queue, repeat off / all / one.
+ * Extras: liked songs, the "play next" queue, repeat off / all / one, clearing recently played.
  *
  * Methods throw IllegalArgumentException with a readable message when the input is wrong;
  * the server turns that into an error the web page can show.
@@ -193,6 +193,7 @@ public class MusicEngine {
 
     void recordPlay(int songId) { playback.recordPlay(songId); }
     public List<Song> recentSongs(String query) { return playback.recentSongs(query); }
+    public void recentClear() { playback.recentClear(); }
 
     // ------------------------------------------------------------------ 5. search
 

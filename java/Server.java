@@ -159,6 +159,12 @@ public class Server {
                 result = Json.player(engine, false);
                 break;
 
+            // recently played
+            case "recent/clear":
+                engine.recentClear();
+                result = Json.ok();
+                break;
+
             // songs
             case "like":
                 result = Json.song(engine.toggleLike(intParam(p, "songId")));

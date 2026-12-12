@@ -95,12 +95,27 @@ Lyrics are not shown (they are not part of the project).
 | "Play next" queue | `PlaybackState.queueAdd / queueRemove / queueClear / upNext` | `ArrayDeque` used as a FIFO queue; queued songs play first, then the playlist carries on from where it was |
 | Repeat off / all / one | `PlaybackState.next(auto)`, `setRepeat` | wraps round the list |
 | Liked songs | `MusicEngine.toggleLike` | a built-in playlist |
+| Clear recently played | `PlaybackState.recentClear` (`/api/recent/clear`, `clear-recent` in the terminal) | empties the `ArrayDeque`; play counts are kept |
 | Real audio and covers | `MediaFiles` | finds each song's files in `songs/` by name; streams them in pieces (HTTP Range) so the browser can seek |
 | Saving (SQL database) | `DataStore` | SQLite database `data/music.db` through JDBC; each save is one transaction |
 
 The page has three parts: a sidebar (All Songs, Liked Songs, Recently Played, Queue and your playlists),
 the song list in the middle (with Shuffle, Sort, Rename, Delete and a search box), and a player bar along the bottom.
-Click a song to play it. Each song row has buttons to like it, add it to a playlist, queue it, or remove it from the playlist.
+Click a song to play it. Each song row has icon buttons to like it, add it to a playlist, queue it, or remove it from the playlist
+(point at a button to see what it does).
+
+Picking a field in the Sort dropdown sorts the list straight away; the arrow next to it flips between ascending and descending.
+The search box, sort controls and column headings stay at the top while you scroll.
+
+Small extras on the page (they only change the screen, so they live in `app.js`):
+
+- **Play button in the banner**: plays the open list from its first song, or pauses it if that list is already playing.
+- **Heart in the player bar**: like or unlike the song that is playing.
+- **Clear history** on Recently Played (asks first).
+- **Keyboard shortcuts**: `Space` play / pause, `Shift + →` next, `Shift + ←` previous, `/` search.
+  The keyboard's media keys and the system's media controls work too.
+- **Mute button** next to the volume; volume and mute are remembered by the browser for next time.
+- The browser tab shows the song that is playing.
 
 ## How the parts fit together
 
@@ -151,8 +166,8 @@ java --enable-native-access=ALL-UNNAMED -cp "lib/*" java/Tests.java
 ```
 
 Plain Java (no test library; the SQLite driver is used for the save / load test). Each test starts from a fresh engine with the 9 sample songs and prints PASS or FAIL.
-They cover add / remove, next / previous with every repeat mode, the FIFO queue, shuffle, recently played,
-search, every sort field, liked songs and a save / load round trip.
+They cover add / remove, next / previous with every repeat mode, the FIFO queue, shuffle, recently played
+(and clearing it), search, every sort field, liked songs and a save / load round trip.
 
 ## Files
 
@@ -167,7 +182,7 @@ java/   Main.java             starts the website, or the terminal version with "
         Json.java             turns data into JSON for the page
         MediaFiles.java       real audio and covers from the songs folder
         Cli.java              the terminal version (typed commands, no sound)
-        Tests.java            15 tests (see Tests above)
+        Tests.java            16 tests (see Tests above)
 web/    index.html            page layout
         css/style.css         the design (one dark theme)
         js/app.js             the whole page: calls Java, draws the lists, plays the audio

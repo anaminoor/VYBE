@@ -45,12 +45,18 @@
           <h2 id="list-title">All Songs</h2>
           <p id="list-info" class="muted"></p>
         </div>
+        <!-- Plays the open list from its first song; pauses / carries on if this list is already playing -->
+        <button id="play-all-btn" class="play-all" title="Play this list" aria-label="Play this list">
+          <svg class="icon solid i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          <svg class="icon solid i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+        </button>
       </header>
 
       <div class="toolbar" id="toolbar">
         <div class="search-box">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="search" type="search" placeholder="Search by title or artist" autocomplete="off">
+          <kbd title="Press / to search">/</kbd>
         </div>
         <div id="list-actions" class="actions">
           <button id="shuffle-btn" class="with-icon" title="Shuffle the order of this list">
@@ -80,6 +86,10 @@
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
           </button>
         </div>
+        <!-- Only shown on Recently Played -->
+        <button id="clear-recent-btn" class="with-icon danger" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+          Clear history</button>
       </div>
 
       <div id="content"></div>
@@ -93,20 +103,23 @@
           <div id="now-title">Nothing playing</div>
           <div id="now-artist" class="muted"></div>
         </div>
+        <button id="now-like" class="icon-btn" title="Like" aria-label="Like" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>
+        </button>
       </div>
 
       <div class="controls">
         <div class="buttons">
           <!-- Empty space on the left balances the repeat button on the right, so Play stays centred. -->
           <span class="spacer"></span>
-          <button id="prev-btn" title="Previous" aria-label="Previous">
+          <button id="prev-btn" title="Previous (Shift + ←)" aria-label="Previous">
             <svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5.5v13L9.5 12z"/></svg>
           </button>
-          <button id="play-btn" class="play" title="Play / pause" aria-label="Play / pause">
+          <button id="play-btn" class="play" title="Play / pause (Space)" aria-label="Play / pause">
             <svg class="icon solid i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
             <svg class="icon solid i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
           </button>
-          <button id="next-btn" title="Next" aria-label="Next">
+          <button id="next-btn" title="Next (Shift + →)" aria-label="Next">
             <svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5.5v13l9.5-6.5z"/></svg>
           </button>
           <button id="repeat-btn" title="Repeat: off" aria-label="Repeat: off">
@@ -122,7 +135,10 @@
       </div>
 
       <div class="volume">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+        <button id="mute-btn" class="icon-btn" title="Mute" aria-label="Mute">
+          <svg class="icon i-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+          <svg class="icon i-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+        </button>
         <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume">
       </div>
     </footer>

@@ -206,6 +206,11 @@ class PlaybackState {
         song(songId).playCount++;
     }
 
+    /** Empties the history. Play counts stay as they are. */
+    void recentClear() {
+        recent.clear();
+    }
+
     List<Song> recentSongs(String query) {
         String q = MusicEngine.normalise(query);
         List<Song> out = new ArrayList<>();

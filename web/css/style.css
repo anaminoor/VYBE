@@ -90,6 +90,8 @@ button:active { transform: scale(0.96); }
 button.small { padding: 3px 10px; font-size: 12px; }
 button.danger { color: var(--danger); }
 button.danger:hover { border-color: var(--danger); }
+button:disabled { opacity: 0.45; cursor: default; }
+button:disabled:hover { border-color: var(--line); }
 
 /* Dropdowns: our own arrow instead of the browser's */
 select {
@@ -319,6 +321,31 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
 }
 
 .banner h2 { margin: 0; font-size: 44px; line-height: 1.1; font-weight: 800; }
+
+/* Big Play button on the right of the banner */
+.play-all {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-left: auto;
+  padding: 0;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  box-shadow: 0 6px 24px rgb(139 108 255 / 0.5);
+}
+
+.play-all:hover { transform: scale(1.06); }
+.play-all:disabled { opacity: 0.4; cursor: default; transform: none; }
+.play-all .icon { width: 26px; height: 26px; }
+
+/* It shows pause while the open list is the one playing */
+.play-all .i-pause { display: none; }
+.is-playing .active-list .play-all .i-play { display: none; }
+.is-playing .active-list .play-all .i-pause { display: block; }
 .banner p.muted { margin: 8px 0 0; color: rgb(255 255 255 / 0.75); }
 
 /* The toolbar stays at the top while the list scrolls under it */
@@ -345,6 +372,24 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
   pointer-events: none;
 }
 .search-box input { padding-left: 40px; }
+
+/* The "/" key hint inside the search box; hidden while you type */
+.search-box kbd {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  pointer-events: none;
+}
+.search-box input:focus ~ kbd,
+.search-box input:not(:placeholder-shown) ~ kbd { display: none; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sort { display: flex; gap: 4px; }
@@ -473,6 +518,11 @@ ol.simple li button { margin-left: 8px; }
 #now-artist { font-size: 12px; }
 #now-title, #now-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Like button next to the playing song */
+#now-like { background: none; border-color: transparent; color: var(--muted); }
+#now-like:hover { color: var(--text); }
+#now-like.liked { color: var(--accent); }
+
 .controls { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .buttons { display: flex; align-items: center; gap: 14px; }
 .buttons .spacer { width: 36px; }
@@ -567,6 +617,12 @@ ol.simple li button { margin-left: 8px; }
 }
 .volume input { width: 120px; }
 
+/* Mute button: shows a crossed-out speaker when the sound is off */
+#mute-btn { background: none; border-color: transparent; color: var(--muted); }
+#mute-btn:hover { color: var(--text); }
+#mute-btn .i-muted, #mute-btn.is-muted .i-sound { display: none; }
+#mute-btn.is-muted .i-muted { display: block; }
+
 /* ---------- Pop-ups and messages ---------- */
 
 dialog {
@@ -628,6 +684,7 @@ dialog h3 { margin: 0 0 14px; }
   .banner { padding: 24px 16px 16px; gap: 16px; }
   .big-cover { width: 90px; height: 90px; font-size: 40px; }
   .banner h2 { font-size: 28px; }
+  .play-all { width: 48px; height: 48px; }
   .toolbar, #content { padding-left: 16px; padding-right: 16px; }
   .search-box { max-width: none; }
   .sort { flex: 1 1 auto; }
