@@ -6,6 +6,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,9 +35,10 @@ public class MediaFiles {
         this.dir = dir.toAbsolutePath().normalize();
     }
 
-    /** "What Do You Mean?" -> "what-do-you-mean" */
+    /** "What Do You Mean?" -> "what-do-you-mean", "Señorita" -> "senorita" (accents are dropped first) */
     static String slug(String title) {
-        return title.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
+        String plain = Normalizer.normalize(title, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return plain.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
     }
 
     /** Web address of the song's audio, or null when there is no file for it. */

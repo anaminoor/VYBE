@@ -19,6 +19,7 @@ class PlaybackState {
 
     private final Map<Integer, Song> songs;
     private final Map<Integer, Playlist> playlists;
+    private final ListeningStats listening;                  // every play is also logged here, for the Stats page
 
     final ArrayDeque<Integer> recent = new ArrayDeque<>();   // newest first
     final ArrayDeque<Integer> queue = new ArrayDeque<>();    // "play next": first in, first out
@@ -28,9 +29,10 @@ class PlaybackState {
     int playlistPosSongId = -1;                              // our place in the playlist; differs from
                                                              // currentSongId while a queued song plays
 
-    PlaybackState(Map<Integer, Song> songs, Map<Integer, Playlist> playlists) {
+    PlaybackState(Map<Integer, Song> songs, Map<Integer, Playlist> playlists, ListeningStats listening) {
         this.songs = songs;
         this.playlists = playlists;
+        this.listening = listening;
     }
 
     private Song song(int id) {
@@ -204,9 +206,10 @@ class PlaybackState {
         recent.addFirst(songId);
         while (recent.size() > RECENT_LIMIT) recent.removeLast();
         song(songId).playCount++;
+        listening.record(songId, System.currentTimeMillis());
     }
 
-    /** Empties the history. Play counts stay as they are. */
+    /** Empties the recently played list. Play counts and the stats log stay as they are. */
     void recentClear() {
         recent.clear();
     }

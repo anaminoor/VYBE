@@ -94,6 +94,11 @@ public class Server {
                 return Json.queue(engine);
             case "home":
                 return Json.home(engine);
+            case "stats":
+                return Json.stats(engine.stats());
+            case "undo":
+                if (!post) return Json.undo(engine);     // GET: what would be undone; POST (below): undo it
+                break;
         }
 
         // ---- everything below changes data: POST only, and saved to disk afterwards
@@ -173,6 +178,11 @@ public class Server {
                 break;
             case "song/duration":
                 result = Json.song(engine.setDuration(intParam(p, "id"), intParam(p, "seconds")));
+                break;
+
+            // undo the last change
+            case "undo":
+                result = Json.undone(engine.undo(), engine);
                 break;
 
             default:

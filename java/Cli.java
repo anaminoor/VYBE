@@ -3,9 +3,11 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * VYBE in the terminal: the same MusicEngine and database as the website, with typed commands instead of pages.
@@ -15,9 +17,11 @@ import java.util.List;
  *
  * Before each command the data is loaded fresh from data/music.db and saved again afterwards,
  * so changes made here show up on the website after a restart of the server (and the other way round).
+ * The undo history is kept here between commands, so 'undo' works across them.
  */
 public class Cli {
     private final DataStore store;
+    private final UndoHistory history = new UndoHistory();
     private MusicEngine engine;
 
     Cli(Path base) {
@@ -38,6 +42,7 @@ public class Cli {
 
             engine = new MusicEngine();
             store.load(engine);
+            engine.history = history;
             try {
                 if (handle(line)) store.save(engine);
             } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
@@ -154,9 +159,16 @@ public class Cli {
             case "top" -> printSongs("Most played", engine.topSongs(10));
             case "clear-recent" -> {
                 engine.recentClear();
-                System.out.println("Recently played cleared.");
+                System.out.println("Recently played cleared. (Type 'undo' to bring it back.)");
                 return true;
             }
+            case "undo" -> {
+                System.out.println("Undone: " + engine.undo());
+                String next = history.nextLabel();
+                if (next != null) System.out.println("Next undo would be: " + next);
+                return true;
+            }
+            case "stats" -> printStats();
             case "queue" -> {
                 if (a.length == 0) {
                     printSongs("Play next", engine.queuedSongs());
@@ -215,6 +227,8 @@ public class Cli {
               recent [text]                recently played
               clear-recent                 empty the recently played list
               top                          your 10 most played songs
+              stats                        listening stats: totals, top artists and genres, last 7 days
+              undo                         undo the last change to playlists, likes, the queue or history
               quit""");
     }
 
@@ -240,6 +254,37 @@ public class Cli {
         for (Playlist p : engine.userPlaylists()) {
             System.out.printf("  %-6d %-30s %d%n", p.id, cut(p.name, 30), p.songIds.size());
         }
+    }
+
+    private void printStats() {
+        ListeningStats.Report r = engine.stats();
+        System.out.println("Listening stats");
+        System.out.println("  All time:  " + plays(r.totalPlays()) + ", " + r.totalSeconds() / 60 + " minutes, "
+                + r.songsPlayed() + " of " + r.songCount() + " songs played");
+        if (r.topSong() != null) System.out.println("  Top song:  " + r.topSong().title + " - " + r.topSong().artist);
+        if (r.favouriteTime() != null) System.out.println("  You listen most in the " + r.favouriteTime().toLowerCase());
+        printCounts("Top artists", r.topArtists());
+        printCounts("Top genres", r.topGenres());
+        System.out.println("  Last 7 days (" + plays(r.weekPlays()) + ", " + r.weekSeconds() / 60 + " minutes)");
+        int most = 1;
+        for (ListeningStats.Day d : r.week()) most = Math.max(most, d.plays());
+        for (ListeningStats.Day d : r.week()) {
+            String day = d.date().getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);   // "Mon"
+            System.out.printf("    %s  %-30s %d%n", day, "#".repeat(d.plays() * 30 / most), d.plays());
+        }
+    }
+
+    private static void printCounts(String heading, List<ListeningStats.Count> counts) {
+        System.out.println("  " + heading + ":");
+        if (counts.isEmpty()) System.out.println("    (nothing played yet)");
+        int rank = 1;
+        for (ListeningStats.Count c : counts) {
+            System.out.printf("    %d. %-24s %9s  %4d min%n", rank++, cut(c.name(), 24), plays(c.plays()), c.seconds() / 60);
+        }
+    }
+
+    private static String plays(int n) {
+        return n + (n == 1 ? " play" : " plays");
     }
 
     private void nowPlaying() {

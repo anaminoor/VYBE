@@ -125,18 +125,21 @@ public class Json {
                 "top", songs(e.topSongs(HOME_ROW)));
     }
 
-    /** A playlist's summary plus its first song (for the play button) and the first cover found in it. */
+    /** A playlist's summary plus its first song (for the play button) and up to 4 different covers from it. */
     private static String homeTile(Playlist p, MusicEngine e) {
         Integer firstSongId = p.songIds.isEmpty() ? null : p.songIds.get(0);
-        String cover = null;
+        List<String> covers = new ArrayList<>();
         for (int id : p.songIds) {
             Song s = e.songs.get(id);
-            if (s != null && media != null) cover = media.coverUrl(s);
-            if (cover != null) break;
+            String cover = s == null || media == null ? null : media.coverUrl(s);
+            if (cover != null && !covers.contains(cover)) covers.add(cover);
+            if (covers.size() == 4) break;
         }
         String summary = summary(p, e);
         return summary.substring(0, summary.length() - 1)
-                + ",\"firstSongId\":" + firstSongId + ",\"cover\":" + str(cover) + "}";
+                + ",\"firstSongId\":" + firstSongId
+                + ",\"cover\":" + str(covers.isEmpty() ? null : covers.get(0))
+                + ",\"covers\":" + list(covers, Json::str).json() + "}";
     }
 
     // ------------------------------------------------------------------ player and queue
@@ -153,6 +156,33 @@ public class Json {
                 "playlistName", e.activePlaylist().name,
                 "queued", songs(e.queuedSongs()),
                 "next", songs(e.upNext(10)));
+    }
+
+    // ------------------------------------------------------------------ undo and stats
+
+    /** What Undo would reverse next (null when there is nothing to undo). */
+    static String undo(MusicEngine e) {
+        return obj("next", e.history.nextLabel(), "steps", e.history.size());
+    }
+
+    /** Answer to an undo: what was undone, and what Undo would reverse after that. */
+    static String undone(String label, MusicEngine e) {
+        return obj("undone", label, "next", e.history.nextLabel(), "steps", e.history.size());
+    }
+
+    static String stats(ListeningStats.Report r) {
+        return obj("totalPlays", r.totalPlays(), "totalSeconds", r.totalSeconds(),
+                "songsPlayed", r.songsPlayed(), "songCount", r.songCount(),
+                "topSong", r.topSong(),
+                "topArtists", list(r.topArtists(), Json::count),
+                "topGenres", list(r.topGenres(), Json::count),
+                "week", list(r.week(), d -> obj("date", d.date().toString(), "plays", d.plays(), "seconds", d.seconds())),
+                "weekPlays", r.weekPlays(), "weekSeconds", r.weekSeconds(),
+                "favouriteTime", r.favouriteTime());
+    }
+
+    private static String count(ListeningStats.Count c) {
+        return obj("name", c.name(), "plays", c.plays(), "seconds", c.seconds());
     }
 
     // ------------------------------------------------------------------ results

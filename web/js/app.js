@@ -1,4 +1,4 @@
-// app.js - the whole web page.
+// app.js - the whole player page (app.html).
 //
 // The page holds no playlist logic. Every action calls the Java server (/api/...),
 // and the page redraws itself from the JSON that Java sends back.
@@ -6,10 +6,12 @@
 // Sections:
 //   1. Talking to Java       api()
 //   2. Small helpers         $, esc, formatTime, toast
-//   3. Sidebar               the list of playlists
-//   4. Main area             Home page, songs of a playlist, recently played, queue
-//   5. Player                the <audio> element, play / next / previous / repeat
-//   6. Buttons and events    what happens when you click things
+//   3. Pages and sidebar     which page is open (it is also in the address: #home, #playlist/3, #stats ...)
+//   4. Page contents         Home, Playlists, a list of songs, History, Stats
+//   5. Player bar            the <audio> element, play / next / previous / repeat, up next
+//   6. Sleep timer           stop the music after a while
+//   7. Undo                  reverses the last change (Java keeps the stack)
+//   8. Buttons and events    what happens when you click things
 
 // ==================================================================== 1. Talking to Java
 
@@ -42,11 +44,19 @@ function esc(text) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-/** 225 -> "3:45" */
+/** 225 -> "3:45", 6389 -> "1:46:29" (hours only when there are any) */
 function formatTime(seconds) {
   seconds = Math.max(0, Math.floor(seconds || 0));
-  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const secs = String(seconds % 60).padStart(2, '0');
+  return hours ? hours + ':' + String(minutes).padStart(2, '0') + ':' + secs : minutes + ':' + secs;
 }
+
+/** 1234 -> "1,234" */
+const formatNumber = (n) => Number(n).toLocaleString('en-GB');
+
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 /** A colour (hue 0-360) picked from a number, so each playlist always gets the same colour. */
 function hueFor(n) {
@@ -60,7 +70,7 @@ function coverHtml(song, className) {
   return `<span class="${className} tile" style="--hue:${hueFor(song ? song.id : 0)}">${esc(letter)}</span>`;
 }
 
-/** Line icons drawn with SVG paths (24 x 24), used on the song rows. */
+/** Line icons drawn with SVG paths (24 x 24). */
 const ICONS = {
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -81,13 +91,17 @@ function setFill(slider, fraction) {
   slider.style.setProperty('--fill', (Math.min(1, Math.max(0, fraction)) * 100).toFixed(2) + '%');
 }
 
+/** A short message at the bottom. withUndo adds an Undo button for the change it reports. */
 let toastTimer = 0;
-function toast(message) {
+function toast(message, withUndo = false) {
   const box = $('toast');
-  box.textContent = message;
+  $('toast-text').textContent = message;
+  $('toast-undo').hidden = !withUndo;
+  box.hidden = true;                    // restart the fade-in
+  void box.offsetWidth;
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, 2800);
+  toastTimer = setTimeout(() => { box.hidden = true; }, withUndo ? 5000 : 2800);
 }
 
 /** Runs an action and shows any error from Java as a message instead of failing silently. */
@@ -99,105 +113,149 @@ async function run(action) {
   }
 }
 
-// ==================================================================== 3. Sidebar
+// ==================================================================== 3. Pages and sidebar
 
 const state = {
-  view: { type: 'home' },               // what the main area shows: home | playlist | recent | queue
-  playlists: [],                        // every playlist (summary only)
+  view: { type: 'home' },               // home | playlists | playlist (with id) | recent | stats
+  playlists: [],                        // every playlist (summary only), for "Add to playlist"
   current: null,                        // the playlist shown right now (with its songs)
   player: null,                         // what Java says is playing
-  firstSongId: null,                    // first song of the open list, for the banner's Play button
+  firstSongId: null,                    // first song of the open list, for the header's Play button
+  undoNext: null,                       // what Undo would reverse next (from Java)
 };
 
-async function loadSidebar() {
-  const data = await api('playlists');
-  state.playlists = data.playlists;
-
-  const mine = state.playlists.filter((p) => !p.builtIn);
-  $('playlist-list').innerHTML = mine.length
-    ? mine.map((p) => `<li><button data-view="playlist" data-id="${p.id}">
-          <span class="dot" style="--hue:${hueFor(p.id)}">${esc(p.name.charAt(0))}</span>
-          <span>${esc(p.name)}</span> <span class="count">${p.count}</span></button></li>`).join('')
-    : '<li class="muted empty">No playlists yet</li>';
-
-  markActiveInSidebar();
+/** The page named in the address, e.g. #playlist/3 -> { type: 'playlist', id: 3 }. */
+function viewFromHash() {
+  const hash = location.hash.slice(1);
+  const m = hash.match(/^playlist\/(-?\d+)$/);
+  if (m) return { type: 'playlist', id: Number(m[1]) };
+  if (['playlists', 'recent', 'stats'].includes(hash)) return { type: hash };
+  return { type: 'home' };
 }
 
-function markActiveInSidebar() {
-  document.querySelectorAll('.sidebar button[data-view]').forEach((b) => {
-    const v = state.view;
-    const same = b.dataset.view === v.type && (v.type !== 'playlist' || Number(b.dataset.id) === v.id);
-    b.classList.toggle('active', same);
+const hashFor = (view) => '#' + (view.type === 'playlist' ? 'playlist/' + view.id : view.type);
+
+/** Opens a page and puts it in the address, so the browser's Back button works. */
+function go(view, replace = false) {
+  if (location.hash !== hashFor(view)) history[replace ? 'replaceState' : 'pushState'](null, '', hashFor(view));
+  return openView(view);
+}
+
+/** A playlist page whose playlist is gone (deleted, or undone): show Playlists instead. */
+function isMissingPlaylist(view) {
+  return view.type === 'playlist' && !state.playlists.some((p) => p.id === view.id);
+}
+
+/** Which sidebar link a page belongs to. Each of your own playlists has its own link ("list-3"). */
+function tabFor(view) {
+  if (view.type !== 'playlist') return view.type;
+  if (view.id === -1) return 'songs';
+  if (view.id === -2) return 'liked';
+  return 'list-' + view.id;
+}
+
+/** Marks the sidebar link of the open page (aria-current; CSS highlights it). */
+function markTab() {
+  document.querySelectorAll('#tabs a').forEach((a) => {
+    if (a.dataset.tab === tabFor(state.view)) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
   });
 }
 
-// ==================================================================== 4. Main area
-
-/** Opens a page in the main area: { type: 'home' }, { type: 'playlist', id }, { type: 'recent' } or { type: 'queue' }. */
 async function openView(view) {
+  if (isMissingPlaylist(view)) {
+    view = { type: 'playlists' };
+    history.replaceState(null, '', hashFor(view));
+  }
   state.view = view;
   $('search').value = '';
   $('sort-field').value = '';          // a new list: we don't know how it is sorted
-  markActiveInSidebar();
+  markTab();
+  $('main').scrollTop = 0;
   await loadView();
 }
 
-/** Asks Java for the open list again and redraws it. */
+async function loadPlaylists() {
+  state.playlists = (await api('playlists')).playlists;
+  renderSidebar();
+}
+
+/** The sidebar's list of your own playlists: a coloured letter, the name and how many songs it has. */
+function renderSidebar() {
+  const mine = state.playlists.filter((p) => !p.builtIn);
+  $('playlist-list').innerHTML = mine.length
+    ? mine.map((p) => `<li><a href="#playlist/${p.id}" data-tab="list-${p.id}">
+        <span class="dot" style="--hue:${hueFor(p.id)}">${esc(p.name.charAt(0))}</span>
+        <span class="name">${esc(p.name)}</span><span class="pl-count">${p.count}</span></a></li>`).join('')
+    : '<li class="muted empty">No playlists yet</li>';
+  markTab();
+}
+
+/** Asks Java for the open page again and redraws it. */
 async function loadView() {
   const v = state.view;
   const q = $('search').value;
-  $('toolbar').hidden = v.type === 'home';
-  $('search').parentElement.hidden = v.type === 'queue';
+  const isList = v.type === 'playlist' || v.type === 'recent';
+  $('toolbar').hidden = !isList;
   $('list-actions').hidden = v.type !== 'playlist';
   $('clear-recent-btn').hidden = v.type !== 'recent';
-  $('play-all-btn').hidden = v.type === 'queue' || v.type === 'home';
+  $('play-all-btn').hidden = !isList;
 
   let songs = [];
   if (v.type === 'home') {
-    const data = await api('home');
+    const home = await api('home');
     const playing = state.player && state.player.song;
-    setBanner('Home', greeting(), data.songCount + ' songs · ' + data.playlistCount + ' playlists · pick up where you left off',
-      260, playing, '♪');
-    $('content').innerHTML = homeHtml(data);
+    setHeader('Home', greeting(), plural(home.songCount, 'song') + ' · ' + plural(home.playlistCount, 'playlist')
+      + ' · pick up where you left off', playing || { letter: '♪' });
+    $('content').innerHTML = homeHtml(home);
+  } else if (v.type === 'playlists') {
+    const home = await api('home');
+    const mine = home.playlists.filter((p) => !p.builtIn).length;
+    setHeader('Library', 'Playlists', plural(mine, 'playlist') + ' of your own, plus All Songs and Liked Songs');
+    $('content').innerHTML = `<div class="pl-grid">${home.playlists.map(playlistCard).join('')}
+      <button class="pl-new" data-action="new-playlist">${icon('plus')}New playlist</button></div>`;
   } else if (v.type === 'playlist') {
     const p = await api('playlist', { id: v.id, q });
     state.current = p;
     songs = p.songs;
-    setBanner(p.builtIn ? 'Collection' : 'Playlist', p.name,
-      p.count + ' songs · ' + formatTime(p.duration), hueFor(p.id), p.songs.find((s) => s.cover));
+    setHeader(p.builtIn ? 'Collection' : 'Playlist', p.name,
+      plural(p.count, 'song') + ' · ' + formatTime(p.duration), p.songs.find((s) => s.cover) || { letter: p.name.charAt(0) });
     $('rename-btn').hidden = p.builtIn;
     $('delete-btn').hidden = p.builtIn;
     $('content').innerHTML = songTable(p.songs, !p.builtIn);
   } else if (v.type === 'recent') {
     const data = await api('recent', { q });
     songs = data.songs;
-    setBanner('History', 'Recently Played', 'Newest first, up to 20 songs', 200, data.songs[0]);
+    setHeader('History', 'Recently played', 'Newest first, up to 20 songs. Clearing it keeps your stats.',
+      data.songs[0] || { letter: '↺' });
     $('content').innerHTML = songTable(data.songs, false);
     $('clear-recent-btn').disabled = !data.songs.length && !q;
   } else {
-    const data = await api('queue');
-    setBanner('Up next', 'Queue', 'Songs you add with "Queue" play first, then the playlist carries on',
-      150, data.current);
-    $('content').innerHTML = queueHtml(data);
+    const stats = await api('stats');
+    setHeader('Your listening', 'Stats', 'All time, and the last 7 days');
+    $('content').innerHTML = statsHtml(stats);
   }
   state.firstSongId = songs.length ? songs[0].id : null;
   $('play-all-btn').disabled = !songs.length;
   highlightPlaying();
 }
 
-/** The coloured banner at the top: a big cover (or a letter), the kind of list, its name and a line of info. */
-function setBanner(kind, title, info, hue, coverSong, letter = title.charAt(0)) {
+/** The blue banner at the top of a page: a big cover (or a letter), the kind of page, its name and a line of info. */
+function setHeader(kind, title, info, cover = null) {
   $('list-kind').textContent = kind;
   $('list-title').textContent = title;
   $('list-info').textContent = info;
-  document.querySelector('.banner').style.setProperty('--hue', hue);
-  $('list-cover').innerHTML = coverSong && coverSong.cover
-    ? `<img src="${esc(coverSong.cover)}" alt="">`
-    : `<span>${esc(letter)}</span>`;
+  $('hero').classList.toggle('no-cover', !cover);
+  $('list-cover').innerHTML = cover && cover.cover
+    ? `<img src="${esc(cover.cover)}" alt="">`
+    : `<span>${esc(cover ? cover.letter || cover.title.charAt(0) : '')}</span>`;
 }
 
-// ---- Home page
+// ==================================================================== 4. Page contents
 
+// ---- Home
+
+/** "Good morning", "Good evening" ... for the Home page's banner. */
 function greeting() {
   const hour = new Date().getHours();
   if (hour < 5) return 'Good night';
@@ -206,8 +264,28 @@ function greeting() {
   return 'Good evening';
 }
 
+/** A playlist card (Playlists page): a 2 x 2 collage of its covers (or one cover, or a letter), its name and size. */
+function playlistCard(p) {
+  const covers = p.covers || [];
+  const art = covers.length >= 4
+    ? `<span class="pl-art">${covers.map((c) => `<img src="${esc(c)}" alt="" loading="lazy">`).join('')}</span>`
+    : covers.length
+      ? `<span class="pl-art single"><img src="${esc(covers[0])}" alt="" loading="lazy"></span>`
+      : `<span class="pl-art single"><span class="tile" style="--hue:${hueFor(p.id)}">${esc(p.name.charAt(0))}</span></span>`;
+  return `
+    <div class="pl-card" data-list-id="${p.id}">
+      <button class="pl-open" data-open-list="${p.id}" title="Open ${esc(p.name)}">
+        ${art}
+        <span class="pl-name">${esc(p.name)}</span>
+        <span class="muted">${plural(p.count, 'song')} · ${Math.round(p.duration / 60)} min</span>
+      </button>
+      <button class="round-play" data-play-list="${p.id}" data-first="${p.firstSongId ?? ''}"
+        title="Play ${esc(p.name)}" aria-label="Play ${esc(p.name)}">${PLAY_ICONS}</button>
+    </div>`;
+}
+
 /**
- * The Home page: a tile per playlist (click to open, round button to play it),
+ * Home: a tile per playlist (click to open it, round button to play it),
  * then rows of recently played and most played songs (click a card to play it).
  */
 function homeHtml(data) {
@@ -219,7 +297,7 @@ function homeHtml(data) {
           : `<span class="quick-art tile" style="--hue:${hueFor(p.id)}">${esc(p.name.charAt(0))}</span>`}
         <span class="quick-text">
           <span class="quick-name">${esc(p.name)}</span>
-          <span class="muted">${p.count} ${p.count === 1 ? 'song' : 'songs'}</span>
+          <span class="muted">${plural(p.count, 'song')}</span>
         </span>
       </button>
       <button class="round-play" data-play-list="${p.id}" data-first="${p.firstSongId ?? ''}"
@@ -239,36 +317,36 @@ function homeHtml(data) {
     <section class="home-section"><div class="quick-grid">${tiles}</div></section>
     <section class="home-section">
       <div class="section-head">
-        <h3>Recently played</h3>
-        ${data.recent.length ? '<button class="small" data-open-view="recent">Show all</button>' : ''}
+        <h2>Recently played</h2>
+        ${data.recent.length ? '<a class="pill-link" href="#recent">Show all</a>' : ''}
       </div>
       ${cards(data.recent, 'Songs you play will show up here.')}
     </section>
     <section class="home-section">
-      <div class="section-head"><h3>Your most played</h3></div>
+      <div class="section-head"><h2>Your most played</h2><a class="pill-link" href="#stats">Stats</a></div>
       ${cards(data.top, 'Play a few songs and your favourites will show up here.')}
     </section>`;
 }
 
-/** A click on the Home page: open a playlist, play a playlist, play a song, or open Recently Played. */
-async function homeAction(el) {
+/** A click on a card, tile or row: open a playlist, play a playlist, or play a song. */
+async function cardAction(el) {
   const d = el.dataset;
+  const p = state.player;
   if (d.playList !== undefined) {
     const id = Number(d.playList);
-    const p = state.player;
     if (p && p.song && p.playlistId === id && audio.getAttribute('src')) return togglePlay();   // already playing
     if (!d.first) return toast('No songs in this playlist yet');
     await playerAction('player/play', { playlistId: id, songId: d.first });
   } else if (d.openList !== undefined) {
-    await openView({ type: 'playlist', id: Number(d.openList) });
+    await go({ type: 'playlist', id: Number(d.openList) });
   } else if (d.playSong !== undefined) {
-    const p = state.player;
     if (p && p.song && p.song.id === Number(d.playSong) && audio.getAttribute('src')) return togglePlay();
-    await playerAction('player/play', { playlistId: -1, songId: d.playSong });   // plays on through All Songs
-  } else if (d.openView) {
-    await openView({ type: d.openView });
+    const playlistId = d.playIn !== undefined ? Number(d.playIn) : -1;   // Home rows play on through All Songs
+    await playerAction('player/play', { playlistId, songId: d.playSong });
   }
 }
+
+// ---- A list of songs (a playlist, All Songs, Liked, History)
 
 /** A table of songs. canRemove adds a "Remove" button (only in your own playlists). */
 function songTable(songs, canRemove) {
@@ -287,9 +365,9 @@ function songTable(songs, canRemove) {
           </div>
         </div>
       </td>
-      <td class="hide-small">${esc(s.album)}</td>
-      <td class="hide-small">${s.plays}</td>
-      <td>${formatTime(s.duration)}</td>
+      <td class="hide-small muted">${esc(s.album)}</td>
+      <td class="hide-small num-col">${s.plays}</td>
+      <td class="num-col">${formatTime(s.duration)}</td>
       <td class="row-actions">
         <button data-action="like" class="icon-btn${s.liked ? ' liked' : ''}" title="${s.liked ? 'Unlike' : 'Like'}" aria-label="${s.liked ? 'Unlike' : 'Like'}">${icon('heart')}</button>
         <button data-action="add" class="icon-btn" title="Add to a playlist" aria-label="Add to a playlist">${icon('plus')}</button>
@@ -298,57 +376,149 @@ function songTable(songs, canRemove) {
       </td>
     </tr>`).join('');
   return `<table class="songs">
-      <thead><tr><th>#</th><th>Title</th><th class="hide-small">Album</th><th class="hide-small">Plays</th><th>Length</th><th></th></tr></thead>
+      <thead><tr><th class="num">#</th><th>Title</th><th class="hide-small">Album</th><th class="hide-small num-col">Plays</th><th class="num-col">Length</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }
 
-function queueHtml(data) {
-  const now = data.current
-    ? `<p><strong>${esc(data.current.title)}</strong> · <span class="muted">${esc(data.current.artist)}</span></p>`
-    : '<p class="muted">Nothing is playing.</p>';
+// ---- Stats
 
-  const queued = data.queued.length
-    ? '<ol class="simple">' + data.queued.map((s, i) => `
-        <li>${esc(s.title)} <span class="muted">· ${esc(s.artist)}</span>
-          <button data-action="unqueue" data-index="${i}" class="small danger">Remove</button></li>`).join('') + '</ol>'
-      + '<button data-action="clear-queue" class="small">Clear queue</button>'
-    : '<p class="muted">Empty. Use the "Queue" button on any song.</p>';
-
-  const next = data.next.length
-    ? '<ol class="simple">' + data.next.map((s) => `<li>${esc(s.title)} <span class="muted">· ${esc(s.artist)}</span></li>`).join('') + '</ol>'
-    : '<p class="muted">End of the playlist.</p>';
-
-  return `<section class="box"><h3>Now playing</h3>${now}</section>
-          <section class="box"><h3>Play next (${data.queued.length})</h3>${queued}</section>
-          <section class="box"><h3>Then from ${esc(data.playlistName)}</h3>${next}</section>`;
+/** A table twin for a chart, so every value can be read without hovering. */
+function tableView(headers, rows) {
+  const head = headers.map((h, i) => `<th${i ? ' class="n"' : ''}>${esc(h)}</th>`).join('');
+  const body = rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="n"' : ''}>${esc(c)}</td>`).join('') + '</tr>').join('');
+  return `<details class="table-view"><summary>Show as table</summary><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details>`;
 }
 
-/** Marks the row of the song that is playing, and the banner if the open list is the one playing. */
+/** The top of the plays axis: a round number at least as big as the biggest day, with a whole-number middle tick. */
+function axisMax(n) {
+  if (n <= 4) return 4;
+  const p = 10 ** Math.floor(Math.log10(n));
+  return [2, 4, 6, 8, 10].map((m) => m * p).find((v) => v >= n);
+}
+
+/** Plays per day for the last 7 days: one column per day. Hover or focus a day for its plays and minutes. */
+function weekChart(week) {
+  const most = Math.max(...week.map((d) => d.plays));
+  const max = axisMax(most);
+  const peak = week.findIndex((d) => d.plays === most);
+  const days = week.map((d, i) => {
+    const date = new Date(d.date + 'T00:00');
+    const long = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    return { ...d, i, long, minutes: Math.round(d.seconds / 60),
+      short: i === 6 ? 'Today' : date.toLocaleDateString('en-GB', { weekday: 'short' }) };
+  });
+
+  const grid = [0, max / 2, max].map((t) => `
+    <span class="col-grid" style="bottom:${(t / max) * 100}%"></span>
+    <span class="col-tick" style="bottom:${(t / max) * 100}%;transform:translateY(50%)">${t}</span>`).join('');
+
+  const cols = days.map((d) => `
+    <div class="col" tabindex="0" data-tip="${esc(plural(d.plays, 'play'))}" data-tip-sub="${esc(d.long + ' · ' + d.minutes + ' min')}"
+      aria-label="${esc(d.long + ': ' + plural(d.plays, 'play') + ', ' + d.minutes + ' minutes')}">
+      ${d.plays && (d.i === peak || d.i === 6) ? `<span class="col-cap">${d.plays}</span>` : ''}
+      <span class="col-bar" style="height:${(d.plays / max) * 100}%"></span>
+    </div>`).join('');
+
+  return `
+    <div class="col-chart">
+      <div class="col-plot">${grid}<div class="col-bars">${cols}</div></div>
+      <div class="col-days">${days.map((d) => `<span class="${d.i === 6 ? 'today' : ''}">${d.short}</span>`).join('')}</div>
+    </div>
+    ${tableView(['Day', 'Plays', 'Minutes'], days.map((d) => [d.long, d.plays, d.minutes]))}`;
+}
+
+/** Ranked bars for top artists or genres: the name, a bar as long as its plays, and the number at its tip. */
+function rankBars(list, nothing) {
+  if (!list.length) return `<p class="muted empty">${nothing}</p>`;
+  const most = list[0].plays;
+  const rows = list.map((c) => {
+    const minutes = Math.round(c.seconds / 60);
+    return `<li class="bar-row" tabindex="0" data-tip="${esc(plural(c.plays, 'play'))}" data-tip-sub="${esc(c.name + ' · ' + minutes + ' min')}"
+        aria-label="${esc(c.name + ': ' + plural(c.plays, 'play') + ', ' + minutes + ' minutes')}">
+      <span class="bar-name">${esc(c.name)}</span>
+      <span class="bar-track"><span class="bar-fill" style="width:${(c.plays / most) * 85}%"></span><span class="bar-value">${c.plays}</span></span>
+    </li>`;
+  }).join('');
+  return `<ol class="bars">${rows}</ol>
+    ${tableView(['Name', 'Plays', 'Minutes'], list.map((c) => [c.name, c.plays, Math.round(c.seconds / 60)]))}`;
+}
+
+function statsHtml(s) {
+  if (!s.totalPlays) {
+    return '<section class="card-box"><p class="muted empty">Nothing played yet. Play a few songs and your stats will show up here.</p></section>';
+  }
+  const top = s.topSong;
+  const share = Math.round((s.songsPlayed / Math.max(1, s.songCount)) * 100);
+  return `
+    <div class="stats-grid">
+      <section class="card-box hero-stat">
+        <div>
+          <span class="stat-label">Minutes of music played</span>
+          <span class="hero-number">${formatNumber(Math.round(s.totalSeconds / 60))}</span>
+          <span class="stat-note">All time. Each play counts as the whole song.</span>
+        </div>
+        ${top ? `<div class="top-song">${coverHtml(top, 'row-art')}
+          <div><span class="stat-label">Top song</span><b>${esc(top.title)}</b><span class="muted">${esc(top.artist)} · ${plural(top.plays, 'play')}</span></div></div>` : ''}
+      </section>
+      <section class="card-box"><span class="stat-label">Plays</span><span class="stat-value">${formatNumber(s.totalPlays)}</span><span class="stat-note">all time</span></section>
+      <section class="card-box"><span class="stat-label">Songs played</span><span class="stat-value">${s.songsPlayed} of ${s.songCount}</span><span class="stat-note">${share}% of your library</span></section>
+      <section class="card-box"><span class="stat-label">Last 7 days</span><span class="stat-value">${plural(s.weekPlays, 'play')}</span><span class="stat-note">${Math.round(s.weekSeconds / 60)} minutes of music</span></section>
+      <section class="card-box"><span class="stat-label">Favourite time</span><span class="stat-value">${esc(s.favouriteTime || '–')}</span><span class="stat-note">when you play the most</span></section>
+      <section class="card-box wide">
+        <div class="section-head"><h2>Last 7 days</h2><span class="muted">plays per day</span></div>
+        ${weekChart(s.week)}
+      </section>
+      <section class="card-box half">
+        <div class="section-head"><h2>Top artists</h2><span class="muted">plays, all time</span></div>
+        ${rankBars(s.topArtists, 'No artists yet.')}
+      </section>
+      <section class="card-box half">
+        <div class="section-head"><h2>Top genres</h2><span class="muted">plays, all time</span></div>
+        ${rankBars(s.topGenres, 'No genres yet.')}
+      </section>
+    </div>`;
+}
+
+/** The chart tooltip: value first, then what it is. Text is set with textContent, never as HTML. */
+function showTip(el, x, y) {
+  const tip = $('chart-tip');
+  tip.replaceChildren();
+  const strong = document.createElement('strong');
+  strong.textContent = el.dataset.tip;
+  tip.append(strong, document.createTextNode(el.dataset.tipSub));
+  tip.hidden = false;
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x - w / 2)) + 'px';
+  tip.style.top = Math.max(8, y - h - 12) + 'px';
+}
+
+// ---- Which song is playing: mark it everywhere it shows
+
 function highlightPlaying() {
-  const id = state.player && state.player.song ? state.player.song.id : -1;
+  const p = state.player;
+  const id = p && p.song ? p.song.id : -1;
   document.querySelectorAll('tr[data-song-id]').forEach((row) => {
     row.classList.toggle('playing', Number(row.dataset.songId) === id);
   });
-  document.querySelector('.banner').classList.toggle('active-list', isOpenListPlaying());
-
-  // Home page: the card of the playing song, and the tile of the playlist it plays from.
-  document.querySelectorAll('.card[data-play-song]').forEach((card) => {
-    card.classList.toggle('playing', Number(card.dataset.playSong) === id);
+  document.querySelectorAll('[data-play-song]').forEach((el) => {          // song cards and rows
+    el.classList.toggle('playing', Number(el.dataset.playSong) === id);
   });
-  const listId = state.player && state.player.song ? state.player.playlistId : null;
-  document.querySelectorAll('.quick[data-list-id]').forEach((tile) => {
-    tile.classList.toggle('active-list', Number(tile.dataset.listId) === listId);
+  $('hero').classList.toggle('active-list', isOpenListPlaying());
+  const listId = p && p.song ? p.playlistId : null;
+  document.querySelectorAll('[data-list-id]').forEach((card) => {          // playlist cards and Home tiles
+    card.classList.toggle('active-list', Number(card.dataset.listId) === listId);
   });
 }
 
-/** True if the player is moving through the playlist that is open in the main area. */
+/** True if the player is moving through the playlist that is open on the page. */
 function isOpenListPlaying() {
   const p = state.player;
   return state.view.type === 'playlist' && !!p && !!p.song && p.playlistId === state.view.id;
 }
 
-// ==================================================================== 5. Player
+// ==================================================================== 5. Player bar
 
 const audio = $('audio');
 
@@ -373,16 +543,51 @@ function applyPlayer(player, autoplay) {
     if (song && autoplay) toast('No audio file for "' + song.title + '"');
   }
 
-  $('now-title').textContent = song ? song.title : 'Nothing playing';
-  $('now-artist').textContent = song ? song.artist + ' · from ' + player.playlistName : '';
-  $('now-cover').innerHTML = coverHtml(song, 'now-art');
-  showRepeat(player.repeat);
-  showNowLike();
-  $('time-total').textContent = formatTime(song ? song.duration : 0);
+  showNowPlaying();
   $('time-now').textContent = '0:00';
   setFill($('seek'), 0);
+  $('seek').value = 0;
   updateMediaSession(song);
   updatePlayButton();
+  highlightPlaying();
+}
+
+/** The player bar's picture and text for the song that is playing. */
+function showNowPlaying() {
+  const p = state.player;
+  const song = p && p.song;
+  $('now-title').textContent = song ? song.title : 'Nothing playing';
+  $('now-artist').textContent = song ? song.artist + ' · from ' + p.playlistName : 'Pick a song to start';
+  $('now-cover').innerHTML = coverHtml(song, 'now-art');
+  $('time-total').textContent = formatTime(song ? song.duration : 0);
+  if (p) showRepeat(p.repeat);
+  showNowLike();
+}
+
+/** Up next (in the drawer): songs waiting in the queue (each can be removed), then what follows in the playlist. */
+async function loadQueue() {
+  const data = await api('queue');
+  $('queue-count').textContent = data.queued.length;          // the number on the Up next button
+  $('queue-count').hidden = !data.queued.length;
+  const playlistId = state.player ? state.player.playlistId : -1;
+  const row = (s, end, extra = '') => `<li><div class="row no-rank${extra}">
+      ${coverHtml(s, 'row-art')}<span class="row-text"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span></span>${end}</div></li>`;
+
+  const queued = data.queued.length
+    ? '<ol class="rows">' + data.queued.map((s, i) => row(s,
+        `<button class="icon-btn" data-q="remove" data-index="${i}" title="Remove from the queue" aria-label="Remove ${esc(s.title)} from the queue">${icon('remove')}</button>`)).join('') + '</ol>'
+    : '<p class="muted empty">Empty. Use the queue button on a song to play it next.</p>';
+
+  const next = data.next.length
+    ? '<ol class="rows">' + data.next.slice(0, 5).map((s) => `<li><button class="row no-rank" data-play-song="${s.id}" data-play-in="${playlistId}" title="Play ${esc(s.title)}">
+        ${coverHtml(s, 'row-art')}<span class="row-text"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span></span><span class="row-end">${formatTime(s.duration)}</span></button></li>`).join('') + '</ol>'
+    : '<p class="muted empty">End of the playlist.</p>';
+
+  $('upnext').innerHTML = `
+    <h3>Queue ${data.queued.length ? `(${data.queued.length}) <button class="small" data-q="clear">Clear</button>` : ''}</h3>
+    ${queued}
+    <h3>Next from ${esc(data.playlistName)}</h3>
+    ${next}`;
   highlightPlaying();
 }
 
@@ -391,7 +596,7 @@ function applyPlayer(player, autoplay) {
  * and the browser tab shows the song while it plays.
  */
 function updatePlayButton() {
-  document.body.classList.toggle('is-playing', !audio.paused);   // also makes the little bars move
+  document.body.classList.toggle('is-playing', !audio.paused);
   const song = state.player && state.player.song;
   document.title = song && !audio.paused ? song.title + ' · ' + song.artist + ' | VYBE' : 'VYBE';
 }
@@ -442,11 +647,19 @@ function showRepeat(mode) {
 async function playerAction(route, params = {}) {
   const player = await api(route, params, true);
   applyPlayer(player, true);
-  await loadView();
+  await Promise.all([loadView(), loadQueue()]);
 }
 
-// The song finished by itself: ask Java for the next one (auto = true so "repeat one" replays it).
-audio.addEventListener('ended', () => run(() => playerAction('player/next', { auto: true })));
+// The song finished by itself: ask Java for the next one (auto = true so "repeat one" replays it),
+// unless the sleep timer says to stop at the end of this song.
+audio.addEventListener('ended', () => {
+  if (sleep.mode === 'song') {
+    setSleep('off');
+    toast('Sleep timer: stopped at the end of the song. Good night!');
+    return;
+  }
+  run(() => playerAction('player/next', { auto: true }));
+});
 audio.addEventListener('play', updatePlayButton);
 audio.addEventListener('pause', updatePlayButton);
 
@@ -475,69 +688,188 @@ audio.addEventListener('error', () => {
   if (audio.getAttribute('src')) toast('This audio file could not be played');
 });
 
-// ==================================================================== 6. Buttons and events
+// ==================================================================== 6. Sleep timer
 
-// Sidebar: open a list.
-document.querySelector('.sidebar').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-view]');
-  if (!b) return;
-  run(() => openView({ type: b.dataset.view, id: Number(b.dataset.id) }));
+// Only the page needs to know about it, so it lives here rather than in Java.
+const sleep = { mode: 'off', choice: 'off', endsAt: 0, timer: 0 };     // mode: off | time | song
+
+/** choice: 'off', 'song', or a number of minutes. */
+function setSleep(choice) {
+  clearInterval(sleep.timer);
+  sleep.mode = choice === 'off' ? 'off' : choice === 'song' ? 'song' : 'time';
+  sleep.choice = String(choice);
+  sleep.endsAt = sleep.mode === 'time' ? Date.now() + Number(choice) * 60 * 1000 : 0;
+  if (sleep.mode === 'time') sleep.timer = setInterval(checkSleep, 1000);
+  showSleep();
+}
+
+function checkSleep() {
+  if (sleep.mode === 'time' && Date.now() >= sleep.endsAt) {
+    setSleep('off');
+    if (!audio.paused) fadeOutAndPause();
+    toast('Sleep timer: music stopped. Good night!');
+  } else {
+    showSleep();
+  }
+}
+
+/** Turns the volume down over 6 seconds, pauses, then puts the volume back for next time. */
+function fadeOutAndPause() {
+  const start = audio.volume;
+  let step = 0;
+  const fade = setInterval(() => {
+    step++;
+    audio.volume = Math.max(0, start * (1 - step / 30));
+    if (step >= 30) {
+      clearInterval(fade);
+      audio.pause();
+      audio.volume = start;
+    }
+  }, 200);
+}
+
+/** The moon button is lit while the timer runs, and a chip next to the volume counts down. */
+function showSleep() {
+  const on = sleep.mode !== 'off';
+  const text = sleep.mode === 'time' ? 'Stops in ' + formatTime((sleep.endsAt - Date.now()) / 1000)
+    : sleep.mode === 'song' ? 'Stops after this song' : '';
+  $('sleep-btn').classList.toggle('on', on);
+  $('sleep-btn').title = on ? 'Sleep timer: ' + text.toLowerCase() : 'Sleep timer: off';
+  $('sleep-chip').hidden = !on;
+  $('sleep-chip').textContent = '☾ ' + text;
+  document.querySelectorAll('#sleep-menu [data-sleep]').forEach((b) => {
+    b.classList.toggle('selected', b.dataset.sleep === sleep.choice);
+  });
+}
+
+// Place the menu just above the moon button (it opens in the top layer, so it needs a position).
+$('sleep-menu').addEventListener('beforetoggle', (e) => {
+  if (e.newState !== 'open') return;
+  const b = $('sleep-btn').getBoundingClientRect();
+  const menu = $('sleep-menu');
+  menu.style.left = Math.max(8, Math.min(window.innerWidth - 238, b.right - 230)) + 'px';
+  if (b.top > 300) {
+    menu.style.top = 'auto';
+    menu.style.bottom = (window.innerHeight - b.top + 8) + 'px';
+  } else {
+    menu.style.bottom = 'auto';
+    menu.style.top = (b.bottom + 8) + 'px';
+  }
 });
 
-// Songs: the buttons on a row, or click the row itself to play the song.
+$('sleep-menu').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sleep]');
+  if (!b) return;
+  setSleep(b.dataset.sleep);
+  $('sleep-menu').hidePopover();
+  toast(sleep.mode === 'off' ? 'Sleep timer off'
+    : sleep.mode === 'song' ? 'Music will stop at the end of this song'
+      : 'Music will stop in ' + b.textContent.replace('In ', ''));
+});
+
+showSleep();
+
+// ==================================================================== 7. Undo
+
+// Java keeps a stack of the last 20 changes (UndoHistory.java). The page only shows the top of it.
+function showUndo(next) {
+  state.undoNext = next;
+  const b = $('undo-btn');
+  b.disabled = !next;
+  b.title = next ? 'Undo: ' + next + ' (Ctrl + Z)' : 'Nothing to undo';
+  b.setAttribute('aria-label', b.title);
+}
+
+async function refreshUndo() {
+  showUndo((await api('undo')).next);
+}
+
+async function undo() {
+  if (!state.undoNext) return toast('Nothing to undo');
+  const r = await api('undo', {}, true);
+  showUndo(r.next);
+  await refreshAll();
+  toast('Undone: ' + r.undone);
+}
+
+/** After any change: ask Java again for everything on screen (it is all small and local). */
+async function refreshAll() {
+  const [player] = await Promise.all([api('player'), loadPlaylists(), refreshUndo()]);
+  // The playing song stays the same; only its details (like) and the list it plays from can change.
+  state.player = player;
+  showNowPlaying();
+  if (isMissingPlaylist(state.view)) await openView(state.view);     // it moves on to Playlists
+  else await loadView();
+  await loadQueue();
+}
+
+/** Runs a change, redraws, and (if Java can undo it) offers Undo in the message. */
+async function change(action, message, canUndo = true) {
+  await action();
+  await refreshAll();
+  if (message) toast(message, canUndo);
+}
+
+// ==================================================================== 8. Buttons and events
+
+// Tabs and links change the address (#stats, #playlist/3 ...): open that page.
+window.addEventListener('hashchange', () => run(() => openView(viewFromHash())));
+
+// Clicks on the page: cards, rows, and the buttons on a song row.
 $('content').addEventListener('click', (e) => {
-  const home = e.target.closest('[data-play-list], [data-open-list], [data-play-song], [data-open-view]');
-  if (home) return run(() => homeAction(home));
+  if (e.target.closest('[data-action="new-playlist"]')) return run(newPlaylist);
+
+  const card = e.target.closest('[data-play-list], [data-open-list], [data-play-song]');
+  if (card) return run(() => cardAction(card));
 
   const button = e.target.closest('button[data-action]');
   const row = e.target.closest('tr[data-song-id]');
   const songId = row ? Number(row.dataset.songId) : null;
+  if (songId === null) return;
 
   run(async () => {
     if (!button) {
-      if (songId === null) return;
-      // In "Recently played" there is no playlist to move through, so play from All Songs.
+      // In History there is no playlist to move through, so play from All Songs.
       const playlistId = state.view.type === 'playlist' ? state.view.id : -1;
       await playerAction('player/play', { playlistId, songId });
       return;
     }
-
+    const title = row.querySelector('.song-title').textContent;
     switch (button.dataset.action) {
-      case 'like': {
-        const song = await api('like', { songId }, true);
-        if (state.player && state.player.song && state.player.song.id === songId) {
-          state.player.song.liked = song.liked;     // keep the heart in the player bar in step
-          showNowLike();
-        }
+      case 'like':
+        await change(() => api('like', { songId }, true));
         break;
-      }
       case 'add':
         await addToPlaylist(songId);
         break;
       case 'queue': {
         const p = await api('queue/add', { songId }, true);
-        toast('Added to the queue (' + p.queueCount + ' waiting)');
+        await loadQueue();
+        toast('"' + title + '" plays next (' + p.queueCount + ' in the queue)');
         break;
       }
       case 'remove':
-        await api('playlist/remove', { id: state.view.id, songId }, true);
-        break;
-      case 'unqueue':
-        await api('queue/remove', { index: button.dataset.index }, true);
-        break;
-      case 'clear-queue':
-        await api('queue/clear', {}, true);
+        await change(() => api('playlist/remove', { id: state.view.id, songId }, true),
+          'Removed "' + title + '" from ' + state.current.name);
         break;
     }
-    await Promise.all([loadView(), loadSidebar()]);
   });
+});
+
+// The Up next drawer: remove from the queue, clear it, or play a song from "Next from".
+$('upnext').addEventListener('click', (e) => {
+  const q = e.target.closest('[data-q]');
+  if (q && q.dataset.q === 'remove') return run(() => change(() => api('queue/remove', { index: q.dataset.index }, true), 'Removed from the queue'));
+  if (q && q.dataset.q === 'clear') return run(() => change(() => api('queue/clear', {}, true), 'Queue cleared'));
+  const row = e.target.closest('[data-play-song]');
+  if (row) run(() => cardAction(row));
 });
 
 /** Shows the "Add to playlist" pop-up with one button per playlist. */
 function addToPlaylist(songId) {
   const mine = state.playlists.filter((p) => !p.builtIn);
   if (!mine.length) {
-    toast('Make a playlist first with "+ New"');
+    toast('Make a playlist first, on the Playlists tab');
     return;
   }
   $('add-choices').innerHTML = mine.map((p) =>
@@ -550,10 +882,8 @@ function addToPlaylist(songId) {
     dialog.addEventListener('close', () => {
       const id = Number(dialog.returnValue);
       if (!dialog.returnValue || isNaN(id)) return resolve();
-      run(async () => {
-        await api('playlist/add', { id, songId }, true);
-        toast('Added to ' + mine.find((p) => p.id === id).name);
-      }).then(resolve);
+      run(() => change(() => api('playlist/add', { id, songId }, true),
+        'Added to ' + mine.find((p) => p.id === id).name)).then(resolve);
     }, { once: true });
   });
 }
@@ -572,42 +902,39 @@ function askName(title, value) {
   });
 }
 
-$('new-playlist').addEventListener('click', () => run(async () => {
+async function newPlaylist() {
   const name = await askName('New playlist', '');
   if (name === null) return;
   const p = await api('playlist/create', { name }, true);
-  await loadSidebar();
-  await openView({ type: 'playlist', id: p.id });
-}));
+  await Promise.all([loadPlaylists(), refreshUndo()]);
+  await go({ type: 'playlist', id: p.id });
+  toast('Created ' + p.name + '. Add songs from Songs with the + button.', true);
+}
+
+$('new-playlist').addEventListener('click', () => run(newPlaylist));     // "+ New" in the sidebar
 
 $('rename-btn').addEventListener('click', () => run(async () => {
   const name = await askName('Rename playlist', state.current.name);
   if (name === null) return;
-  await api('playlist/rename', { id: state.view.id, name }, true);
-  await Promise.all([loadView(), loadSidebar()]);
+  await change(() => api('playlist/rename', { id: state.view.id, name }, true), 'Renamed to ' + name.trim());
 }));
 
+// No "are you sure?" here: the message that follows has an Undo button.
 $('delete-btn').addEventListener('click', () => run(async () => {
-  if (!confirm('Delete the playlist "' + state.current.name + '"? The songs stay in your library.')) return;
-  await api('playlist/delete', { id: state.view.id }, true);
-  await loadSidebar();
-  await openView({ type: 'playlist', id: -1 });
+  const name = state.current.name;
+  await change(() => api('playlist/delete', { id: state.view.id }, true), 'Deleted ' + name);
 }));
 
 $('shuffle-btn').addEventListener('click', () => run(async () => {
-  await api('playlist/shuffle', { id: state.view.id }, true);
   $('sort-field').value = '';          // no longer sorted
-  await loadView();
+  await change(() => api('playlist/shuffle', { id: state.view.id }, true), 'Shuffled ' + state.current.name);
 }));
 
 // Sorting: picking a field sorts straight away; the arrow button flips the order (and re-sorts if a field is picked).
 function sortNow() {
   const field = $('sort-field').value;
   if (!field) return Promise.resolve();
-  return run(async () => {
-    await api('playlist/sort', { id: state.view.id, field, order: $('sort-order-btn').dataset.order }, true);
-    await loadView();
-  });
+  return run(() => change(() => api('playlist/sort', { id: state.view.id, field, order: $('sort-order-btn').dataset.order }, true)));
 }
 
 $('sort-field').addEventListener('change', sortNow);
@@ -629,8 +956,8 @@ $('search').addEventListener('input', () => {
   searchTimer = setTimeout(() => run(loadView), 200);
 });
 
-// Banner Play button: start the open list from its first song, or pause / carry on if it is already playing.
-// Recently Played is not a playlist, so its songs play from All Songs.
+// Header Play button: start the open list from its first song, or pause / carry on if it is already playing.
+// History is not a playlist, so its songs play from All Songs.
 $('play-all-btn').addEventListener('click', () => run(async () => {
   if (isOpenListPlaying() && audio.getAttribute('src')) return togglePlay();
   if (state.firstSongId === null) return toast('No songs here yet');
@@ -639,35 +966,36 @@ $('play-all-btn').addEventListener('click', () => run(async () => {
 }));
 
 $('clear-recent-btn').addEventListener('click', () => run(async () => {
-  if (!confirm('Clear your recently played list? Play counts are kept.')) return;
-  await api('recent/clear', {}, true);
   $('search').value = '';
-  await loadView();
-  toast('Recently played cleared');
+  await change(() => api('recent/clear', {}, true), 'History cleared (play counts and stats are kept)');
 }));
+
+$('undo-btn').addEventListener('click', () => run(undo));
+$('toast-undo').addEventListener('click', () => {
+  $('toast').hidden = true;
+  run(undo);
+});
 
 // Player buttons.
 $('play-btn').addEventListener('click', togglePlay);
 $('next-btn').addEventListener('click', () => run(() => playerAction('player/next')));
 $('prev-btn').addEventListener('click', () => run(() => playerAction('player/previous')));
 
-$('now-like').addEventListener('click', () => run(async () => {
-  const song = state.player.song;
-  song.liked = (await api('like', { songId: song.id }, true)).liked;
-  showNowLike();
-  await Promise.all([loadView(), loadSidebar()]);
-}));
+$('now-like').addEventListener('click', () => run(() => change(() => api('like', { songId: state.player.song.id }, true))));
+
 $('repeat-btn').addEventListener('click', () => run(async () => {
   const order = ['off', 'all', 'one'];
   const mode = order[(order.indexOf(state.player.repeat) + 1) % order.length];
   state.player = await api('player/repeat', { mode }, true);
   showRepeat(mode);
+  await loadQueue();                   // with repeat on, "Next from" carries on from the top
 }));
 
 $('seek').addEventListener('input', () => {
   setFill($('seek'), $('seek').value / 100);
   if (isFinite(audio.duration)) audio.currentTime = ($('seek').value / 100) * audio.duration;
 });
+
 // Volume and mute. Both are remembered in the browser (localStorage) for the next visit.
 function showVolume() {
   const silent = audio.muted || audio.volume === 0;
@@ -710,13 +1038,36 @@ $('mute-btn').addEventListener('click', () => {
   showVolume();
 }
 
-// Keyboard shortcuts: Space = play / pause, Shift + Right / Left = next / previous, / = search.
+// Chart tooltips: on hover and on keyboard focus.
+$('content').addEventListener('pointermove', (e) => {
+  const el = e.target.closest('[data-tip]');
+  if (el) showTip(el, e.clientX, e.clientY);
+  else $('chart-tip').hidden = true;
+});
+$('content').addEventListener('pointerleave', () => { $('chart-tip').hidden = true; });
+$('content').addEventListener('focusin', (e) => {
+  const el = e.target.closest('[data-tip]');
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  showTip(el, r.left + r.width / 2, r.top + 8);
+});
+$('content').addEventListener('focusout', () => { $('chart-tip').hidden = true; });
+$('main').addEventListener('scroll', () => { $('chart-tip').hidden = true; });
+
+// Keyboard shortcuts: Space = play / pause, Shift + Right / Left = next / previous, / = search, Ctrl + Z = undo.
 // They are ignored while you type in a box or a pop-up is open.
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target.closest('input, select, textarea') || document.querySelector('dialog[open]')) return;
+  const target = e.target instanceof Element ? e.target : document.body;
+  if (target.closest('input, select, textarea') || document.querySelector('dialog[open]')) return;
 
-  if (e.key === ' ' && !e.target.closest('button')) {        // on a button, Space presses that button
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    run(undo);
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (e.key === ' ' && !target.closest('button, a, [tabindex]')) {   // on a button, Space presses that button
     e.preventDefault();
     togglePlay();
   } else if (e.shiftKey && e.key === 'ArrowRight') {
@@ -726,10 +1077,10 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     run(() => playerAction('player/previous'));
   } else if (e.key === '/') {
-    // On pages without a search box (Home, Queue) this opens All Songs first.
+    // On pages without a search box this opens Songs first.
     e.preventDefault();
     run(async () => {
-      if ($('toolbar').hidden || $('search').parentElement.hidden) await openView({ type: 'playlist', id: -1 });
+      if ($('toolbar').hidden) await go({ type: 'playlist', id: -1 });
       $('search').focus();
     });
   }
@@ -748,14 +1099,9 @@ if ('mediaSession' in navigator) {
   }
 }
 
-// The table header sticks just below the toolbar, so it needs to know how tall the toolbar is.
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty('--toolbar-h', $('toolbar').offsetHeight + 'px');
-}).observe($('toolbar'));
-
-// Start: load the sidebar, whatever was playing last time, and the Home page.
+// Start: whatever was playing last time, the page named in the address (Home if none), the queue and undo.
 run(async () => {
-  await loadSidebar();
+  await loadPlaylists();
   applyPlayer(await api('player'), false);
-  await openView({ type: 'home' });
+  await Promise.all([openView(viewFromHash()), loadQueue(), refreshUndo()]);
 });

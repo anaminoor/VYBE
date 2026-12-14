@@ -21,10 +21,12 @@ import java.util.Map;
  *   recent          position, song_id                             (position 0 = newest)
  *   queue_items     position, song_id                             (position 0 = plays next)
  *   state           key, value                                    (repeat, current song, ...)
+ *   plays           position, song_id, played_at                  (the stats log, position 0 = oldest)
  *
  * The engine keeps its lists in memory while running; load() reads the tables once at start-up and
  * save() rewrites them inside one transaction (all or nothing) after every change.
  * The first time the app runs the database is empty, so sample songs and playlists are created.
+ * On every later start, songs added to SAMPLE_SONGS since then are added to the library too.
  */
 public class DataStore {
     private final Path dir;
@@ -47,6 +49,8 @@ public class DataStore {
             st.executeUpdate("CREATE TABLE IF NOT EXISTS recent (position INTEGER PRIMARY KEY, song_id INTEGER NOT NULL)");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS queue_items (position INTEGER PRIMARY KEY, song_id INTEGER NOT NULL)");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS plays (position INTEGER PRIMARY KEY, song_id INTEGER NOT NULL,"
+                    + " played_at INTEGER NOT NULL)");
         }
         return c;
     }
@@ -59,6 +63,7 @@ public class DataStore {
             }
             if (empty) {
                 seed(e);
+                e.history.clear();          // making the sample playlists is not something to undo
                 save(e);
                 System.out.println("First run: created sample songs in " + dir.resolve("music.db"));
                 return;
@@ -72,6 +77,7 @@ public class DataStore {
                     e.songs.put(s.id, s);
                 }
             }
+            int added = addMissingSamples(e);   // songs added to SAMPLE_SONGS since this database was made
 
             // Built-in lists have negative ids, so ordering by id descending keeps the user's playlists first
             // and then Liked Songs and All Songs, matching the order they were created in.
@@ -97,6 +103,10 @@ public class DataStore {
             try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT song_id FROM queue_items ORDER BY position")) {
                 while (rs.next()) e.playback.queue.addLast(rs.getInt(1));
             }
+            try (Statement st = c.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT song_id, played_at FROM plays ORDER BY position")) {
+                while (rs.next()) e.listening.record(rs.getInt(1), rs.getLong(2));
+            }
 
             Map<String, String> state = new HashMap<>();
             try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT key, value FROM state")) {
@@ -112,7 +122,11 @@ public class DataStore {
             } catch (RuntimeException ex) {
                 System.out.println("Could not read the saved player state fully, using defaults where needed");
             }
-            e.ensureBuiltIns();
+            e.ensureBuiltIns();                 // also puts the new songs in All Songs
+            if (added > 0) {
+                save(e);
+                System.out.println("New sample songs added to the library: " + added);
+            }
         } catch (SQLException ex) {
             throw new IOException("Database error: " + ex.getMessage(), ex);
         }
@@ -124,7 +138,7 @@ public class DataStore {
             c.setAutoCommit(false);
             try {
                 try (Statement st = c.createStatement()) {
-                    for (String table : List.of("songs", "playlists", "playlist_songs", "recent", "queue_items", "state")) {
+                    for (String table : List.of("songs", "playlists", "playlist_songs", "recent", "queue_items", "state", "plays")) {
                         st.executeUpdate("DELETE FROM " + table);
                     }
                 }
@@ -163,6 +177,16 @@ public class DataStore {
                 }
                 saveIds(c, "recent", e.playback.recent);
                 saveIds(c, "queue_items", e.playback.queue);
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO plays VALUES (?,?,?)")) {
+                    int position = 0;
+                    for (ListeningStats.Play play : e.listening.log) {
+                        ps.setInt(1, position++);
+                        ps.setInt(2, play.songId());
+                        ps.setLong(3, play.time());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
                 try (PreparedStatement ps = c.prepareStatement("INSERT INTO state VALUES (?,?)")) {
                     Map<String, String> state = Map.of(
                             "repeat", e.playback.repeat,
@@ -199,15 +223,17 @@ public class DataStore {
         }
     }
 
-    // ------------------------------------------------------------------ sample data (first run only)
+    // ------------------------------------------------------------------ sample data
 
     /**
-     * The library on first run: the songs listed in songs/Songs.txt.
+     * The sample library: the songs listed in songs/Songs.txt. New songs go at the end of the list;
+     * they join an existing library on the next start (see addMissingSamples).
      * Lengths are the album versions; when you add a song's audio file, its real length replaces this.
-     * Year 0 means not known. (Bure Din's album and year could not be confirmed; Bure Din and
-     * Tu Aake Dekhle get their real length from the audio file.)
+     * Year is the year the album came out; 0 means not known. (Bure Din's album and year could not be
+     * confirmed; Bure Din and Tu Aake Dekhle get their real length from the audio file.)
+     * Not private, so the tests can count the songs.
      */
-    private static final String[] SAMPLE_SONGS = {
+    static final String[] SAMPLE_SONGS = {
         // title | artist | album | genre | year | seconds
         "What Do You Mean?|Justin Bieber|Purpose|Pop|2015|205",
         "Die For You|The Weeknd|Starboy|R&B|2016|260",
@@ -218,28 +244,81 @@ public class DataStore {
         "Ivy|Frank Ocean|Blonde|R&B|2016|249",
         "Attention|Charlie Puth|Voicenotes|Pop|2018|211",
         "Treat You Better|Shawn Mendes|Illuminate|Pop|2016|187",
+        "Die With A Smile|Lady Gaga, Bruno Mars|Mayhem|Pop|2025|251",
+        "APT.|ROSÉ, Bruno Mars|Rosie|Pop|2024|169",
+        "Espresso|Sabrina Carpenter|Short n' Sweet|Pop|2024|175",
+        "Perfect|Ed Sheeran|÷ (Divide)|Pop|2017|263",
+        "Until I Found You|Stephen Sanchez|Easy on My Eyes|Pop|2022|177",
+        "BIRDS OF A FEATHER|Billie Eilish|Hit Me Hard and Soft|Pop|2024|210",
+        "Levitating|Dua Lipa, DaBaby|Future Nostalgia|Pop|2020|203",
+        "good 4 u|Olivia Rodrigo|SOUR|Pop|2021|178",
+        "Heat Waves|Glass Animals|Dreamland|Indie|2020|238",
+        "Dandelions|Ruth B.|Safe Haven|Pop|2017|233",
+        "Beggin'|Måneskin|Chosen|Rock|2017|211",
+        "As It Was|Harry Styles|Harry's House|Synth-pop|2022|167",
+        "Night Changes|One Direction|Four|Pop|2014|226",
+        "Kiss Me More|Doja Cat, SZA|Planet Her|Pop|2021|208",
+        "Let Me Down Slowly|Alec Benjamin|Narrated for You|Pop|2018|169",
+        "I Wanna Be Yours|Arctic Monkeys|AM|Indie|2013|184",
+        "Sweater Weather|The Neighbourhood|I Love You.|Indie|2013|240",
+        "Starboy|The Weeknd, Daft Punk|Starboy|R&B|2016|230",
+        "Señorita|Shawn Mendes, Camila Cabello|Romance|Pop|2019|191",
+        "Cruel Summer|Taylor Swift|Lover|Synth-pop|2019|178",
+        "End of Beginning|Djo|Decide|Indie|2022|159",
     };
 
-    private void seed(MusicEngine e) {
-        int id = 1;
+    /**
+     * Adds every sample song that is not in the library yet (same title and artist), each with the next
+     * free id. On the first run that is all of them (ids 1, 2, 3, ...); later, only songs added to
+     * SAMPLE_SONGS since. Songs already in the library are never changed. Returns how many were added.
+     */
+    private static int addMissingSamples(MusicEngine e) {
+        int nextId = 1;
+        for (int id : e.songs.keySet()) nextId = Math.max(nextId, id + 1);
+
+        int added = 0;
         for (String row : SAMPLE_SONGS) {
             String[] f = row.split("\\|");
-            Song s = new Song(id, f[0], f[1], f[2], f[3], Integer.parseInt(f[4]), Integer.parseInt(f[5]), 0, false);
-            e.songs.put(s.id, s);
-            id++;
+            boolean inLibrary = false;
+            for (Song s : e.songs.values()) {
+                if (s.title.equalsIgnoreCase(f[0]) && s.artist.equalsIgnoreCase(f[1])) inLibrary = true;
+            }
+            if (!inLibrary) {
+                Song s = new Song(nextId, f[0], f[1], f[2], f[3], Integer.parseInt(f[4]), Integer.parseInt(f[5]), 0, false);
+                e.songs.put(s.id, s);
+                nextId++;
+                added++;
+            }
         }
+        return added;
+    }
+
+    /** First run only: every sample song, then the sample playlists. */
+    private void seed(MusicEngine e) {
+        addMissingSamples(e);
         e.ensureBuiltIns();
+        samplePlaylist(e, "The Weeknd Mix", "Blinding Lights", "Die For You", "Call Out My Name", "Starboy");
+        samplePlaylist(e, "Desi Hip-Hop", "Bure Din", "Tu Aake Dekhle");
+        samplePlaylist(e, "Late Night R&B", "Ivy", "Die For You", "Call Out My Name", "Kiss Me More");
+        samplePlaylist(e, "Pop Hits", "What Do You Mean?", "Attention", "Treat You Better", "Blinding Lights",
+                "Espresso", "APT.", "Die With A Smile", "As It Was", "Levitating", "good 4 u", "Señorita",
+                "Cruel Summer", "BIRDS OF A FEATHER");
+        samplePlaylist(e, "Love Songs", "Perfect", "Until I Found You", "Die With A Smile", "Dandelions",
+                "Night Changes", "Let Me Down Slowly", "I Wanna Be Yours");
+        samplePlaylist(e, "Indie & Rock", "Heat Waves", "Sweater Weather", "End of Beginning",
+                "I Wanna Be Yours", "Beggin'");
+    }
 
-        Playlist weeknd = e.createPlaylist("The Weeknd Mix");
-        for (int songId : new int[] {3, 2, 6}) e.addSong(weeknd.id, songId);
-
-        Playlist desi = e.createPlaylist("Desi Hip-Hop");
-        for (int songId : new int[] {4, 5}) e.addSong(desi.id, songId);
-
-        Playlist rnb = e.createPlaylist("Late Night R&B");
-        for (int songId : new int[] {7, 2, 6}) e.addSong(rnb.id, songId);
-
-        Playlist pop = e.createPlaylist("Pop Hits");
-        for (int songId : new int[] {1, 8, 9, 3}) e.addSong(pop.id, songId);
+    /** Makes a playlist from song titles. A title with no sample song stops the app, so a typo shows up at once. */
+    private static void samplePlaylist(MusicEngine e, String name, String... titles) {
+        Playlist p = e.createPlaylist(name);
+        for (String title : titles) {
+            Song found = null;
+            for (Song s : e.songs.values()) {
+                if (s.title.equals(title)) found = s;
+            }
+            if (found == null) throw new IllegalStateException("No sample song called " + title);
+            e.addSong(p.id, found.id);
+        }
     }
 }

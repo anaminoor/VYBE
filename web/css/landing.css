@@ -36,11 +36,11 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-
 
 .btn.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--button-fill);
   color: #fff;
-  box-shadow: 0 8px 28px rgb(139 108 255 / 0.4);
+  box-shadow: 0 8px 28px rgb(59 130 246 / 0.4);
 }
-.btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgb(139 108 255 / 0.55); }
+.btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgb(59 130 246 / 0.55); }
 
 .btn.ghost { background: rgb(255 255 255 / 0.04); }
 .btn.big { padding: 14px 26px; font-size: 16px; }
@@ -126,7 +126,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 }
 
 .grad {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2) 60%, #ff8ad8);
+  background: linear-gradient(135deg, var(--accent), var(--accent-2) 60%, #a5f3fc);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -187,11 +187,11 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   padding: 26px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: rgb(24 24 31 / 0.7);
+  background: rgb(17 26 46 / 0.7);
   backdrop-filter: blur(6px);
   transition: transform var(--ease), border-color var(--ease);
 }
-.feature:hover { transform: translateY(-4px); border-color: rgb(139 108 255 / 0.5); }
+.feature:hover { transform: translateY(-4px); border-color: rgb(59 130 246 / 0.5); }
 
 .f-icon {
   display: grid;
@@ -222,11 +222,11 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   margin: 0 0 80px;
   padding: 60px 28px;
   border-radius: 28px;
-  background: linear-gradient(135deg, hsl(260 55% 32%), hsl(305 50% 28%));
+  background: linear-gradient(135deg, hsl(222 60% 30%), hsl(200 65% 26%));
   text-align: center;
 }
 .closing h2 { margin-bottom: 26px; }
-.closing .btn.primary { background: #fff; color: #1d1236; box-shadow: 0 10px 30px rgb(0 0 0 / 0.35); }
+.closing .btn.primary { background: #fff; color: #0b1d45; box-shadow: 0 10px 30px rgb(0 0 0 / 0.35); }
 
 .foot {
   display: flex;

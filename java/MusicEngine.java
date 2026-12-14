@@ -1,3 +1,5 @@
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -14,6 +16,8 @@ import java.util.function.ToIntFunction;
  *   Library        - every song
  *   PlaybackState  - current song, next / previous, repeat, "play next" queue, recently played
  *   Playlist       - one ordered list of song ids (an ArrayList)
+ *   UndoHistory    - a stack of snapshots, so the last change can be undone
+ *   ListeningStats - a log of every play, and the numbers for the Stats page
  *
  * Required features:
  *   1. Add and remove songs from playlists      -> addSong, removeSong (+ create / rename / delete playlists)
@@ -22,7 +26,8 @@ import java.util.function.ToIntFunction;
  *   4. Maintain recently played songs           -> recordPlay, recentSongs        (PlaybackState)
  *   5. Search songs by title or artist          -> songsOf(playlistId, query)
  *   6. Sort songs using different criteria      -> sort
- * Extras: liked songs, the "play next" queue, repeat off / all / one, clearing recently played.
+ * Extras: liked songs, the "play next" queue, repeat off / all / one, clearing recently played,
+ *         undo (undo) and listening stats (stats).
  *
  * Methods throw IllegalArgumentException with a readable message when the input is wrong;
  * the server turns that into an error the web page can show.
@@ -36,7 +41,9 @@ public class MusicEngine {
     final Library library = new Library();
     final Map<Integer, Song> songs = library.songs;                       // same map, shorter name
     final Map<Integer, Playlist> playlists = new LinkedHashMap<>();
-    final PlaybackState playback = new PlaybackState(songs, playlists);
+    final ListeningStats listening = new ListeningStats();
+    final PlaybackState playback = new PlaybackState(songs, playlists, listening);
+    UndoHistory history = new UndoHistory();    // not final: the terminal version keeps one across commands
 
     int nextPlaylistId = 1;
     long lastStamp = 0;
@@ -117,6 +124,7 @@ public class MusicEngine {
     public Playlist createPlaylist(String name) {
         String clean = cleanName(name);
         checkNameFree(clean, 0);
+        remember("Create playlist " + clean);
         Playlist p = new Playlist(nextPlaylistId++, clean);
         playlists.put(p.id, p);
         return p;
@@ -126,12 +134,14 @@ public class MusicEngine {
         Playlist p = userPlaylist(id);
         String clean = cleanName(name);
         checkNameFree(clean, id);
+        remember("Rename " + p.name + " to " + clean);
         p.name = clean;
         return p;
     }
 
     public void deletePlaylist(int id) {
-        userPlaylist(id);
+        Playlist p = userPlaylist(id);
+        remember("Delete playlist " + p.name);
         playlists.remove(id);
         playback.playlistDeleted(id);
     }
@@ -142,6 +152,7 @@ public class MusicEngine {
         if (p.contains(songId)) {
             throw new IllegalArgumentException("\"" + s.title + "\" is already in " + p.name);
         }
+        remember("Add \"" + s.title + "\" to " + p.name);
         p.add(songId, stamp());
     }
 
@@ -151,6 +162,7 @@ public class MusicEngine {
         if (!p.contains(songId)) {
             throw new IllegalArgumentException("\"" + s.title + "\" is not in " + p.name);
         }
+        remember("Remove \"" + s.title + "\" from " + p.name);
         p.remove(songId);
     }
 
@@ -177,8 +189,18 @@ public class MusicEngine {
     public void setRepeat(String mode) { playback.setRepeat(mode); }
 
     public void queueAdd(int songId) { playback.queueAdd(songId); }
-    public void queueRemove(int index) { playback.queueRemove(index); }
-    public void queueClear() { playback.queueClear(); }
+    public void queueRemove(int index) {
+        List<Song> queued = playback.queuedSongs();
+        if (index < 0 || index >= queued.size()) throw new IllegalArgumentException("That song is no longer in the queue");
+        history.push("Remove \"" + queued.get(index).title + "\" from the queue", this, false, true);
+        playback.queueRemove(index);
+    }
+
+    public void queueClear() {
+        if (playback.queue.isEmpty()) return;
+        history.push("Clear the queue", this, false, true);
+        playback.queueClear();
+    }
     public List<Song> queuedSongs() { return playback.queuedSongs(); }
     public List<Song> upNext(int limit) { return playback.upNext(limit); }
 
@@ -186,14 +208,20 @@ public class MusicEngine {
 
     /** Really reorders the playlist. The song that is playing keeps playing. */
     public void shuffle(int playlistId) {
-        Collections.shuffle(playlist(playlistId).songIds);
+        Playlist p = playlist(playlistId);
+        remember("Shuffle " + p.name);
+        Collections.shuffle(p.songIds);
     }
 
     // ------------------------------------------------------------------ 4. recently played (PlaybackState)
 
     void recordPlay(int songId) { playback.recordPlay(songId); }
     public List<Song> recentSongs(String query) { return playback.recentSongs(query); }
-    public void recentClear() { playback.recentClear(); }
+    public void recentClear() {
+        if (playback.recent.isEmpty()) return;
+        history.push("Clear recently played", this, true, false);
+        playback.recentClear();
+    }
 
     // ------------------------------------------------------------------ 5. search
 
@@ -222,8 +250,13 @@ public class MusicEngine {
         if ("desc".equals(order)) cmp = cmp.reversed();
         else if (!"asc".equals(order)) throw new IllegalArgumentException("Order must be asc or desc");
         cmp = cmp.thenComparing(byText(s -> s.title));   // ties: alphabetical by title
+        remember("Sort " + p.name + " by " + SORT_NAMES.getOrDefault(field, field));
         p.songIds.sort(cmp);
     }
+
+    /** How each sort field is named in the undo label ("Sort Pop Hits by most played"). */
+    private static final Map<String, String> SORT_NAMES = Map.of(
+            "duration", "length", "plays", "most played", "added", "date added");
 
     private Comparator<Integer> comparator(Playlist p, String field) {
         if (field == null) field = "";
@@ -252,6 +285,7 @@ public class MusicEngine {
 
     public Song toggleLike(int songId) {
         Song s = song(songId);
+        remember((s.liked ? "Unlike \"" : "Like \"") + s.title + "\"");
         s.liked = !s.liked;
         Playlist list = playlist(LIKED_ID);
         if (s.liked) list.add(s.id, stamp());
@@ -270,6 +304,46 @@ public class MusicEngine {
         out.sort(Comparator.comparingInt((Song s) -> s.playCount).reversed()
                 .thenComparing(s -> s.title.toLowerCase()));
         return out.size() > limit ? new ArrayList<>(out.subList(0, limit)) : out;
+    }
+
+    // ------------------------------------------------------------------ extra: undo (UndoHistory)
+
+    /** Saves a copy of the playlists and likes just before a change, so undo() can put them back. */
+    private void remember(String label) {
+        history.push(label, this, false, false);
+    }
+
+    /**
+     * Puts the playlists and likes back as they were before the last change (and recently played / the queue,
+     * if that change cleared them). Play counts, the current song and repeat are not touched.
+     * @return the label of the change that was undone, e.g. "Remove "Attention" from Pop Hits"
+     */
+    public String undo() {
+        UndoHistory.Snapshot s = history.pop();
+        playlists.clear();                      // the same map PlaybackState uses, so clear and refill it
+        for (UndoHistory.PlaylistCopy copy : s.playlists()) {
+            Playlist p = new Playlist(copy.id(), copy.name());
+            for (int songId : copy.songIds()) p.add(songId, copy.addedAt().get(songId));
+            playlists.put(p.id, p);
+        }
+        for (Song song : songs.values()) song.liked = s.liked().contains(song.id);
+        if (s.recent() != null) {
+            playback.recent.clear();
+            playback.recent.addAll(s.recent());
+        }
+        if (s.queue() != null) {
+            playback.queue.clear();
+            playback.queue.addAll(s.queue());
+        }
+        ensureBuiltIns();                       // also forgets a playlist that is playing but no longer exists
+        return s.label();
+    }
+
+    // ------------------------------------------------------------------ extra: listening stats (ListeningStats)
+
+    /** Everything the Stats page shows, counted as of today on this computer's clock. */
+    public ListeningStats.Report stats() {
+        return listening.report(songs, ZoneId.systemDefault(), LocalDate.now());
     }
 
     /** The browser measured a song's real length from its audio file. */
