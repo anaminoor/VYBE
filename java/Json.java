@@ -109,7 +109,7 @@ public class Json {
 
     static final int HOME_ROW = 6;   // songs per row on the Home page
 
-    /** Everything the Home page shows: a tile per playlist, recently played and most played. */
+    /** Everything the Home page shows: a tile per playlist, history and most heard. */
     static String home(MusicEngine e) {
         List<Playlist> tiles = new ArrayList<>();
         tiles.add(e.playlist(MusicEngine.LIBRARY_ID));
@@ -128,18 +128,40 @@ public class Json {
     /** A playlist's summary plus its first song (for the play button) and up to 4 different covers from it. */
     private static String homeTile(Playlist p, MusicEngine e) {
         Integer firstSongId = p.songIds.isEmpty() ? null : p.songIds.get(0);
-        List<String> covers = new ArrayList<>();
+        List<Song> songs = new ArrayList<>();
         for (int id : p.songIds) {
-            Song s = e.songs.get(id);
-            String cover = s == null || media == null ? null : media.coverUrl(s);
-            if (cover != null && !covers.contains(cover)) covers.add(cover);
-            if (covers.size() == 4) break;
+            if (e.songs.containsKey(id)) songs.add(e.songs.get(id));
         }
+        List<String> covers = covers(songs);
         String summary = summary(p, e);
         return summary.substring(0, summary.length() - 1)
                 + ",\"firstSongId\":" + firstSongId
                 + ",\"cover\":" + str(covers.isEmpty() ? null : covers.get(0))
                 + ",\"covers\":" + list(covers, Json::str).json() + "}";
+    }
+
+    /** Up to 4 different cover pictures from these songs (songs without a cover are passed over). */
+    private static List<String> covers(List<Song> songs) {
+        List<String> covers = new ArrayList<>();
+        for (Song s : songs) {
+            String cover = media == null ? null : media.coverUrl(s);
+            if (cover != null && !covers.contains(cover)) covers.add(cover);
+            if (covers.size() == 4) break;
+        }
+        return covers;
+    }
+
+    // ------------------------------------------------------------------ Smart Mixes and import
+
+    /** The Smart Mixes page: one entry per mix you can make, with how many songs it would have and a few covers. */
+    static String mixes(List<MusicEngine.MixChoice> choices) {
+        return obj("mixes", list(choices, c -> obj("type", c.type(), "value", c.value(), "name", c.name(),
+                "count", c.songs().size(), "covers", list(covers(c.songs()), Json::str))));
+    }
+
+    /** Answer to an import: the new playlist, and the songs from the file that were not in the library. */
+    static String imported(MusicEngine.ImportResult r, MusicEngine e) {
+        return obj("playlist", new Raw(summary(r.playlist(), e)), "skipped", list(r.skipped(), Json::str));
     }
 
     // ------------------------------------------------------------------ player and queue

@@ -51,11 +51,53 @@ public class Tests {
         throw new AssertionError(what + ": should have been rejected");
     }
 
+    /** Like rejects, and also checks that the error message says the right thing (it is shown to the user). */
+    static void rejectsWith(Body body, String messagePart, String what) {
+        try {
+            body.run();
+        } catch (IllegalArgumentException e) {
+            if (!e.getMessage().contains(messagePart)) {
+                throw new AssertionError(what + ": message \"" + e.getMessage() + "\" should contain \"" + messagePart + "\"");
+            }
+            return;
+        } catch (Exception e) {
+            throw new AssertionError(what + ": wrong kind of error " + e);
+        }
+        throw new AssertionError(what + ": should have been rejected");
+    }
+
+    /** How many sample songs pass a test on their fields (title | artist | album | genre | year | seconds). */
+    interface RowTest { boolean test(String[] fields); }
+
+    static int countSamples(RowTest t) {
+        int n = 0;
+        for (String row : DataStore.SAMPLE_SONGS) {
+            if (t.test(row.split("\\|"))) n++;
+        }
+        return n;
+    }
+
+    /** True if the artist field ("Lady Gaga, Bruno Mars") names this artist. */
+    static boolean hasArtist(String artistField, String artist) {
+        for (String name : artistField.split(",")) {
+            if (name.trim().equalsIgnoreCase(artist)) return true;
+        }
+        return false;
+    }
+
     static MusicEngine fresh() throws Exception {
         Path dir = Files.createTempDirectory("playlist-test");
         MusicEngine e = new MusicEngine();
         new DataStore(dir).load(e);
         return e;
+    }
+
+    /** The id of "Starboy" (The Weeknd, Daft Punk): a song where The Weeknd shares the artist field. */
+    static int starboyId(MusicEngine e) {
+        for (Song s : e.songs.values()) {
+            if (s.title.equals("Starboy")) return s.id;
+        }
+        throw new AssertionError("no Starboy in the sample songs");
     }
 
     static List<Integer> ids(List<Song> songs) {
@@ -93,7 +135,7 @@ public class Tests {
 
         test("built-in lists can't be edited, duplicate playlist names refused", () -> {
             MusicEngine e = fresh();
-            rejects(() -> e.addSong(MusicEngine.LIBRARY_ID, 1), "edit All Songs");
+            rejects(() -> e.addSong(MusicEngine.LIBRARY_ID, 1), "edit Library");
             e.createPlaylist("Gym");
             rejects(() -> e.createPlaylist("gym"), "same name, other case");
             rejects(() -> e.createPlaylist("   "), "empty name");
@@ -238,7 +280,7 @@ public class Tests {
             equal(0, e.queuedSongs().size(), "after clear");
         });
 
-        test("liking a song puts it in Liked Songs", () -> {
+        test("liking a song puts it in Favourites", () -> {
             MusicEngine e = fresh();
             e.toggleLike(2);
             check(e.playlist(MusicEngine.LIKED_ID).contains(2), "liked");
@@ -298,7 +340,7 @@ public class Tests {
             int plays = e.song(8).playCount;
             e.recentClear();
             equal(0, e.recentSongs("").size(), "cleared");
-            equal("Clear recently played", e.history.nextLabel(), "label");
+            equal("Clear history", e.history.nextLabel(), "label");
             e.undo();
             equal(List.of(8, 7), ids(e.recentSongs("")), "history back, newest first");
             equal(plays, e.song(8).playCount, "play count unchanged");
@@ -402,6 +444,182 @@ public class Tests {
             MusicEngine c = new MusicEngine();
             new DataStore(dir).load(c);
             equal(SONGS, c.songs.size(), "the next start adds nothing twice");
+        });
+
+        // ---- new names for the two built-in lists
+        test("the built-in lists are called Library and Favourites, also in a database saved with the old names", () -> {
+            Path dir = Files.createTempDirectory("playlist-old-names");
+            MusicEngine a = new MusicEngine();
+            DataStore store = new DataStore(dir);
+            store.load(a);
+            equal("Library", a.playlist(MusicEngine.LIBRARY_ID).name, "Library");
+            equal("Favourites", a.playlist(MusicEngine.LIKED_ID).name, "Favourites");
+            a.toggleLike(4);
+            equal("Add \"Bure Din\" to Favourites", a.history.nextLabel(), "undo label");
+            a.playlist(MusicEngine.LIBRARY_ID).name = "All Songs";       // what older versions saved
+            a.playlist(MusicEngine.LIKED_ID).name = "Liked Songs";
+            store.save(a);
+
+            MusicEngine b = new MusicEngine();
+            new DataStore(dir).load(b);
+            equal("Library", b.playlist(MusicEngine.LIBRARY_ID).name, "renamed on load");
+            equal("Favourites", b.playlist(MusicEngine.LIKED_ID).name, "renamed on load");
+            check(b.playlist(MusicEngine.LIKED_ID).contains(4), "favourite kept");
+        });
+
+        // ---- Smart Mixes (an abstract class with one subclass per kind of mix)
+        test("Smart Mixes: each kind of mix has its own rule (genre, artist even when featured, decade)", () -> {
+            MusicEngine e = fresh();
+            List<SmartMix> mixes = List.of(new GenreMix("Pop"), new ArtistMix("Bruno Mars"), new DecadeMix("2010s"));
+            equal(List.of("Pop Mix", "Best of Bruno Mars", "2010s Mix"),
+                    List.of(mixes.get(0).name(), mixes.get(1).name(), mixes.get(2).name()), "names");
+
+            equal(countSamples(f -> f[3].equals("Pop")), mixes.get(0).pick(e.songs.values()).size(), "every Pop song");
+            check(mixes.get(0).selects(e.song(1)) && !mixes.get(0).selects(e.song(2)), "Pop yes, R&B no");
+            equal(countSamples(f -> hasArtist(f[1], "Bruno Mars")), mixes.get(1).pick(e.songs.values()).size(), "Bruno Mars songs");
+            check(new ArtistMix("the weeknd").selects(e.song(starboyId(e))), "featured artist (Starboy) counts");
+            equal(countSamples(f -> { int y = Integer.parseInt(f[4]); return y >= 2010 && y <= 2019; }),
+                    mixes.get(2).pick(e.songs.values()).size(), "songs from 2010 to 2019");
+            check(!mixes.get(2).selects(e.song(4)), "a song with an unknown year (Bure Din) is never picked");
+
+            rejects(() -> new DecadeMix("nineties"), "a decade must look like 2010s");
+            rejects(() -> SmartMix.of("mood", "happy"), "unknown kind of mix");
+            rejects(() -> new GenreMix("  "), "empty value");
+        });
+
+        test("making a Smart Mix gives a playlist, most played first, as one undo step with a free name", () -> {
+            MusicEngine e = fresh();
+            int heatWaves = 18;                                       // an Indie song
+            equal("Heat Waves", e.song(heatWaves).title, "song 18");
+            e.recordPlay(heatWaves);
+            Playlist mix = e.makeMix("genre", "indie");
+            equal("indie Mix", mix.name, "name from what was asked");
+            equal(countSamples(f -> f[3].equals("Indie")), mix.songIds.size(), "every Indie song");
+            equal(heatWaves, mix.songIds.get(0), "most played first");
+            equal(1, e.history.size(), "one undo step");
+            equal("Make indie Mix", e.history.nextLabel(), "undo label");
+
+            Playlist again = e.makeMix("genre", "Indie");
+            equal("Indie Mix 2", again.name, "a taken name gets a number");
+            e.undo();
+            e.undo();
+            check(!e.playlists.containsKey(mix.id) && !e.playlists.containsKey(again.id), "undo removes both mixes");
+            rejectsWith(() -> e.makeMix("genre", "Polka"), "No songs", "a genre nobody has");
+        });
+
+        test("mix choices: every genre, artist and decade with at least 2 songs, and nothing smaller", () -> {
+            MusicEngine e = fresh();
+            List<MusicEngine.MixChoice> choices = e.mixChoices();
+            for (MusicEngine.MixChoice c : choices) {
+                check(c.songs().size() >= MusicEngine.MIX_MIN_SONGS, c.name() + " has enough songs");
+                equal(c.songs().size(), SmartMix.of(c.type(), c.value()).pick(e.songs.values()).size(), c.name() + " count");
+            }
+            for (String genre : List.of("Pop", "R&B", "Synth-pop", "Hip-hop", "Indie", "Rock")) {
+                boolean offered = false;
+                for (MusicEngine.MixChoice c : choices) {
+                    if (c.type().equals("genre") && c.value().equals(genre)) offered = true;
+                }
+                equal(countSamples(f -> f[3].equals(genre)) >= 2, offered, genre + " offered only with 2 songs or more");
+            }
+            boolean weeknd = false;
+            for (MusicEngine.MixChoice c : choices) {
+                if (c.type().equals("artist") && c.value().equals("The Weeknd")) weeknd = true;
+            }
+            check(weeknd, "The Weeknd is offered");
+        });
+
+        // ---- export and import (PlaylistFile)
+        test("export then import gives the same songs in the same order, under a free name", () -> {
+            MusicEngine e = fresh();
+            int p = e.createPlaylist("Road Trip").id;
+            e.addSong(p, 3);
+            e.addSong(p, 1);
+            e.addSong(p, 8);
+            String text = e.exportPlaylist(p);
+            check(text.startsWith("VYBE playlist\nName: Road Trip\n"), "header and name");
+            check(text.contains("Blinding Lights | The Weeknd\n"), "one line per song");
+            equal("road-trip.txt", PlaylistFile.fileName("Road Trip"), "file name");
+
+            int steps = e.history.size();
+            MusicEngine.ImportResult r = e.importPlaylist(text);
+            equal("Road Trip 2", r.playlist().name, "the name is taken here, so it gets a number");
+            equal(List.of(3, 1, 8), r.playlist().songIds, "same songs, same order");
+            equal(0, r.skipped().size(), "nothing skipped");
+            equal(steps + 1, e.history.size(), "one undo step");
+            e.undo();
+            check(!e.playlists.containsKey(r.playlist().id), "undo removes the imported playlist");
+
+            MusicEngine other = fresh();                               // another computer
+            MusicEngine.ImportResult r2 = other.importPlaylist(text);
+            equal("Road Trip", r2.playlist().name, "the name is free there");
+            equal(List.of(3, 1, 8), r2.playlist().songIds, "matched by title and artist");
+        });
+
+        test("import refuses bad files with a message that names the problem, and changes nothing", () -> {
+            MusicEngine e = fresh();
+            int before = e.playlists.size();
+            rejectsWith(() -> e.importPlaylist(""), "The file is empty", "empty file");
+            rejectsWith(() -> e.importPlaylist("Shopping list\nmilk\n"), "not a VYBE playlist file", "some other file");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nRoad Trip\n"), "Line 2", "no Name: line");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nName:   \n"), "name is empty", "empty name");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nName: " + "x".repeat(41) + "\n"), "longer than 40", "long name");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nName: X\nBlinding Lights\n"), "Line 3", "no | on a song line");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nName: X\n# a note\n\n | The Weeknd\n"), "Line 5: the song's title is missing", "no title");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nName: X\n" + "Song | Artist\n".repeat(10_000)), "too big", "huge file");
+            rejectsWith(() -> e.importPlaylist("VYBE playlist\nName: X\nMade Up | Nobody\n"), "None of the songs", "no known songs");
+            equal(before, e.playlists.size(), "no playlist was made");
+            equal(0, e.history.size(), "nothing to undo");
+        });
+
+        test("import skips songs the library doesn't have and lists them; case, Windows line ends and repeats are fine", () -> {
+            MusicEngine e = fresh();
+            String file = "\uFEFFvybe playlist\r\nName: Mixed Bag\r\nblinding lights | the weeknd\r\n"
+                    + "Made Up Song | Nobody\r\nBlinding Lights | The Weeknd\r\n";
+            MusicEngine.ImportResult r = e.importPlaylist(file);
+            equal(List.of(3), r.playlist().songIds, "found once");
+            equal(List.of("Made Up Song by Nobody"), r.skipped(), "skipped and listed");
+            equal(0, e.importPlaylist("VYBE playlist\nName: Empty one\n").playlist().songIds.size(), "an empty playlist is fine");
+        });
+
+        // ---- moving songs up and down
+        test("moving a song up and down, refused at the top and bottom, each move one undo step", () -> {
+            MusicEngine e = fresh();
+            int p = e.createPlaylist("Order").id;
+            e.addSong(p, 1);
+            e.addSong(p, 2);
+            e.addSong(p, 8);
+            e.moveSong(p, 8, "up");
+            equal(List.of(1, 8, 2), e.playlist(p).songIds, "after moving song 8 up");
+            equal("Move \"Attention\" up in Order", e.history.nextLabel(), "undo label");
+            e.moveSong(p, 1, "down");
+            equal(List.of(8, 1, 2), e.playlist(p).songIds, "after moving song 1 down");
+            rejectsWith(() -> e.moveSong(p, 8, "up"), "already at the top", "top song up");
+            rejectsWith(() -> e.moveSong(p, 2, "down"), "already at the bottom", "bottom song down");
+            rejects(() -> e.moveSong(p, 5, "up"), "a song not in the playlist");
+            rejects(() -> e.moveSong(p, 1, "left"), "bad direction");
+            e.undo();
+            equal(List.of(1, 8, 2), e.playlist(p).songIds, "undo the second move");
+            e.undo();
+            equal(List.of(1, 2, 8), e.playlist(p).songIds, "undo the first move");
+        });
+
+        test("moved songs, Smart Mixes and imports are saved like any playlist", () -> {
+            Path dir = Files.createTempDirectory("playlist-new-features");
+            MusicEngine a = new MusicEngine();
+            DataStore store = new DataStore(dir);
+            store.load(a);
+            Playlist mix = a.makeMix("decade", "2020s");
+            int last = mix.songIds.get(mix.songIds.size() - 1);
+            a.moveSong(mix.id, last, "up");
+            List<Integer> order = new ArrayList<>(mix.songIds);
+            int imported = a.importPlaylist("VYBE playlist\nName: From a file\nIvy | Frank Ocean\n").playlist().id;
+            store.save(a);
+
+            MusicEngine b = new MusicEngine();
+            new DataStore(dir).load(b);
+            equal("2020s Mix", b.playlist(mix.id).name, "mix kept");
+            equal(order, b.playlist(mix.id).songIds, "moved order kept");
+            equal(List.of(7), b.playlist(imported).songIds, "imported playlist kept");
         });
 
         System.out.println();

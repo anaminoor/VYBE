@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Listening stats: a log of every play, and the numbers the Stats page shows.
+ * Listening stats: a log of every play, and the numbers the Insights page shows.
  *
  * Data structures:
  *   - log     : ArrayDeque of plays (song id + time), oldest first. At 2000 plays the oldest is dropped.
@@ -49,7 +49,7 @@ class ListeningStats {
         while (log.size() > LOG_LIMIT) log.removeFirst();
     }
 
-    /** Works out every number on the Stats page. today and zone decide which days count as "the last 7". */
+    /** Works out every number on the Insights page. today and zone decide which days count as "the last 7". */
     Report report(Map<Integer, Song> songs, ZoneId zone, LocalDate today) {
         // ---- all time, from each song's play count
         int totalPlays = 0;

@@ -6,6 +6,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
@@ -17,7 +19,7 @@ import java.util.function.ToIntFunction;
  *   PlaybackState  - current song, next / previous, repeat, "play next" queue, recently played
  *   Playlist       - one ordered list of song ids (an ArrayList)
  *   UndoHistory    - a stack of snapshots, so the last change can be undone
- *   ListeningStats - a log of every play, and the numbers for the Stats page
+ *   ListeningStats - a log of every play, and the numbers for the Insights page
  *
  * Required features:
  *   1. Add and remove songs from playlists      -> addSong, removeSong (+ create / rename / delete playlists)
@@ -26,15 +28,19 @@ import java.util.function.ToIntFunction;
  *   4. Maintain recently played songs           -> recordPlay, recentSongs        (PlaybackState)
  *   5. Search songs by title or artist          -> songsOf(playlistId, query)
  *   6. Sort songs using different criteria      -> sort
- * Extras: liked songs, the "play next" queue, repeat off / all / one, clearing recently played,
- *         undo (undo) and listening stats (stats).
+ * Extras: Favourites (liked songs), the queue, repeat off / all / one, clearing History,
+ *         undo (undo), Insights (stats), Smart Mixes (makeMix, with the SmartMix classes),
+ *         export / import of playlist files (exportPlaylist, importPlaylist, with PlaylistFile)
+ *         and moving songs up and down (moveSong).
  *
  * Methods throw IllegalArgumentException with a readable message when the input is wrong;
  * the server turns that into an error the web page can show.
  */
 public class MusicEngine {
-    public static final int LIBRARY_ID = -1;   // "All Songs"
-    public static final int LIKED_ID = -2;     // "Liked Songs"
+    public static final int LIBRARY_ID = -1;   // "Library": every song
+    public static final int LIKED_ID = -2;     // "Favourites": every liked song
+    public static final String LIBRARY_NAME = "Library";
+    public static final String FAVOURITES_NAME = "Favourites";
     public static final int RECENT_LIMIT = PlaybackState.RECENT_LIMIT;
     public static final int QUEUE_LIMIT = PlaybackState.QUEUE_LIMIT;
 
@@ -54,18 +60,20 @@ public class MusicEngine {
         return lastStamp;
     }
 
-    /** Makes sure All Songs holds every song and Liked Songs holds every liked song. */
+    /** Makes sure Library holds every song and Favourites holds every liked song. */
     void ensureBuiltIns() {
         Playlist all = playlists.get(LIBRARY_ID);
         if (all == null) {
-            all = new Playlist(LIBRARY_ID, "All Songs");
+            all = new Playlist(LIBRARY_ID, LIBRARY_NAME);
             playlists.put(LIBRARY_ID, all);
         }
         Playlist liked = playlists.get(LIKED_ID);
         if (liked == null) {
-            liked = new Playlist(LIKED_ID, "Liked Songs");
+            liked = new Playlist(LIKED_ID, FAVOURITES_NAME);
             playlists.put(LIKED_ID, liked);
         }
+        all.name = LIBRARY_NAME;          // older versions saved these two as "All Songs" and "Liked Songs":
+        liked.name = FAVOURITES_NAME;     // give them their new names
         for (Song s : songs.values()) {
             all.add(s.id, stamp());
             if (s.liked) liked.add(s.id, stamp());
@@ -94,7 +102,7 @@ public class MusicEngine {
         return p;
     }
 
-    /** A playlist the user made (not All Songs / Liked Songs). */
+    /** A playlist the user made (not Library / Favourites). */
     private Playlist userPlaylist(int id) {
         Playlist p = playlist(id);
         if (p.isBuiltIn()) {
@@ -219,7 +227,7 @@ public class MusicEngine {
     public List<Song> recentSongs(String query) { return playback.recentSongs(query); }
     public void recentClear() {
         if (playback.recent.isEmpty()) return;
-        history.push("Clear recently played", this, true, false);
+        history.push("Clear history", this, true, false);
         playback.recentClear();
     }
 
@@ -281,11 +289,12 @@ public class MusicEngine {
         return Comparator.comparingInt(id -> key.applyAsInt(song(id)));
     }
 
-    // ------------------------------------------------------------------ extra: liked songs
+    // ------------------------------------------------------------------ extra: Favourites (liked songs)
 
     public Song toggleLike(int songId) {
         Song s = song(songId);
-        remember((s.liked ? "Unlike \"" : "Like \"") + s.title + "\"");
+        remember(s.liked ? "Remove \"" + s.title + "\" from " + FAVOURITES_NAME
+                         : "Add \"" + s.title + "\" to " + FAVOURITES_NAME);
         s.liked = !s.liked;
         Playlist list = playlist(LIKED_ID);
         if (s.liked) list.add(s.id, stamp());
@@ -293,7 +302,7 @@ public class MusicEngine {
         return s;
     }
 
-    // ------------------------------------------------------------------ extra: most played (Home page)
+    // ------------------------------------------------------------------ extra: most heard (Home page)
 
     /** The most played songs, most plays first; ties in title order. Songs never played are left out. */
     public List<Song> topSongs(int limit) {
@@ -341,11 +350,142 @@ public class MusicEngine {
 
     // ------------------------------------------------------------------ extra: listening stats (ListeningStats)
 
-    /** Everything the Stats page shows, counted as of today on this computer's clock. */
+    /** Everything the Insights page shows, counted as of today on this computer's clock. */
     public ListeningStats.Report stats() {
         return listening.report(songs, ZoneId.systemDefault(), LocalDate.now());
     }
 
     /** The browser measured a song's real length from its audio file. */
     public Song setDuration(int id, int seconds) { return library.setDuration(id, seconds); }
+
+    // ------------------------------------------------------------------ new: move a song up or down
+
+    /** Moves a song one place up or down in a playlist by swapping it with its neighbour. One undo step. */
+    public void moveSong(int playlistId, int songId, String direction) {
+        Playlist p = playlist(playlistId);
+        Song s = song(songId);
+        int from = p.songIds.indexOf(songId);
+        if (from < 0) throw new IllegalArgumentException("\"" + s.title + "\" is not in " + p.name);
+
+        int to;
+        if ("up".equals(direction)) to = from - 1;
+        else if ("down".equals(direction)) to = from + 1;
+        else throw new IllegalArgumentException("Direction must be up or down");
+        if (to < 0) throw new IllegalArgumentException("\"" + s.title + "\" is already at the top");
+        if (to >= p.songIds.size()) throw new IllegalArgumentException("\"" + s.title + "\" is already at the bottom");
+
+        remember("Move \"" + s.title + "\" " + direction + " in " + p.name);
+        Collections.swap(p.songIds, from, to);
+    }
+
+    // ------------------------------------------------------------------ new: Smart Mixes (SmartMix and its subclasses)
+
+    /** Only genres, artists and decades with at least this many songs are offered as mixes. */
+    public static final int MIX_MIN_SONGS = 2;
+
+    /** A mix you can make: its type ("genre", "artist", "decade"), value ("Pop"), name ("Pop Mix") and songs. */
+    record MixChoice(String type, String value, String name, List<Song> songs) {}
+
+    /** Every mix you can make right now: each genre, artist and decade with at least 2 songs, A to Z. */
+    public List<MixChoice> mixChoices() {
+        // TreeSets keep the values sorted and without repeats ("Pop" appears once however many Pop songs there are).
+        Set<String> genres = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Set<String> artists = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Set<String> decades = new TreeSet<>();
+        for (Song s : songs.values()) {
+            genres.add(s.genre);
+            artists.addAll(ArtistMix.namesOf(s));
+            if (s.year > 0) decades.add(DecadeMix.decadeOf(s.year));
+        }
+        List<MixChoice> out = new ArrayList<>();
+        addChoices(out, "genre", genres);
+        addChoices(out, "artist", artists);
+        addChoices(out, "decade", decades);
+        return out;
+    }
+
+    /** Asks each mix which songs it would pick (its own selects rule), and keeps the ones big enough. */
+    private void addChoices(List<MixChoice> out, String type, Set<String> values) {
+        for (String value : values) {
+            SmartMix mix = SmartMix.of(type, value);
+            List<Song> picked = mix.pick(songs.values());
+            if (picked.size() >= MIX_MIN_SONGS) out.add(new MixChoice(type, value, mix.name(), picked));
+        }
+    }
+
+    /** Makes a Smart Mix playlist: makeMix("genre", "Pop") gives "Pop Mix" holding every Pop song. One undo step. */
+    public Playlist makeMix(String type, String value) {
+        SmartMix mix = SmartMix.of(type, value);
+        List<Song> picked = mix.pick(songs.values());
+        if (picked.isEmpty()) throw new IllegalArgumentException("No songs in the library fit \"" + mix.name() + "\"");
+        return newPlaylistWith(mix.name(), picked, "Make");
+    }
+
+    // ------------------------------------------------------------------ new: export and import (PlaylistFile)
+
+    /** The text of a playlist file for this playlist, ready to save. */
+    public String exportPlaylist(int playlistId) {
+        Playlist p = playlist(playlistId);
+        return PlaylistFile.write(p.name, songsOf(playlistId, ""));
+    }
+
+    /** What an import did: the new playlist, and the songs in the file that are not in this library. */
+    record ImportResult(Playlist playlist, List<String> skipped) {}
+
+    /**
+     * Makes a new playlist from the text of a playlist file. A bad file is refused with a message
+     * naming the bad line (see PlaylistFile.read). Songs the library doesn't have are skipped and listed.
+     */
+    public ImportResult importPlaylist(String fileText) {
+        PlaylistFile.Contents file = PlaylistFile.read(fileText);
+        List<Song> found = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        for (PlaylistFile.Entry entry : file.songs()) {
+            Song s = findSong(entry.title(), entry.artist());
+            if (s == null) skipped.add(entry.title() + " by " + entry.artist());
+            else if (!found.contains(s)) found.add(s);          // a song written twice is added once
+        }
+        if (found.isEmpty() && !skipped.isEmpty()) {
+            throw new IllegalArgumentException("None of the songs in this file are in your library, so nothing was imported");
+        }
+        return new ImportResult(newPlaylistWith(file.name(), found, "Import"), skipped);
+    }
+
+    /** The song with this title and artist (capital letters don't matter), or null. */
+    private Song findSong(String title, String artist) {
+        for (Song s : songs.values()) {
+            if (s.title.equalsIgnoreCase(title) && s.artist.equalsIgnoreCase(artist)) return s;
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ shared by Smart Mixes and import
+
+    /**
+     * Makes a new playlist that already holds songs, as ONE undo step ("Make Pop Mix", "Import Road Trip").
+     * If the name is taken, a number is added: "Pop Mix 2", "Pop Mix 3", ...
+     */
+    private Playlist newPlaylistWith(String wantedName, List<Song> list, String undoVerb) {
+        String name = freeName(cleanName(wantedName));
+        remember(undoVerb + " " + name);
+        Playlist p = new Playlist(nextPlaylistId++, name);
+        for (Song s : list) p.add(s.id, stamp());
+        playlists.put(p.id, p);
+        return p;
+    }
+
+    /** The name itself if no playlist has it yet, otherwise the name with the first free number after it. */
+    private String freeName(String name) {
+        String base = name.length() > 36 ? name.substring(0, 36).trim() : name;    // leave room for " 99"
+        String candidate = name;
+        for (int n = 2; nameTaken(candidate); n++) candidate = base + " " + n;
+        return candidate;
+    }
+
+    private boolean nameTaken(String name) {
+        for (Playlist p : playlists.values()) {
+            if (p.name.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
 }

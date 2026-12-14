@@ -8,7 +8,7 @@ import java.util.Map;
  * The order of songIds IS the play order, so shuffle and sort simply reorder this list.
  * addedAt remembers when each song was added (used by the "date added" sort).
  *
- * Ids below zero are built-in lists: -1 = All Songs, -2 = Liked Songs.
+ * Ids below zero are built-in lists: -1 = Library (every song), -2 = Favourites (liked songs).
  */
 public class Playlist {
     final int id;

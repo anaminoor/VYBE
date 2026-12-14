@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 /**
  * A small web server built only from the JDK (com.sun.net.httpserver).
  *   /api/...   -> calls the MusicEngine and answers with JSON
+ *                 (except /api/playlist/export, which answers with a text file to download)
  *   anything else -> a file from the web folder (index.html, css, js, font)
  */
 public class Server {
@@ -60,8 +61,14 @@ public class Server {
             String route = ex.getRequestURI().getPath().substring("/api/".length());
             Map<String, String> params = params(ex.getRequestURI().getRawQuery());
             boolean post = "POST".equalsIgnoreCase(ex.getRequestMethod());
+            if (route.equals("playlist/export")) {        // a text file to download, not JSON
+                sendExport(ex, intParam(params, "id"));
+                return;
+            }
+            // Import sends the file itself in the request body: read it before taking the engine's lock.
+            String upload = route.equals("playlist/import") && post ? readUpload(ex) : null;
             synchronized (engine) {
-                body = route(route, params, post);
+                body = route(route, params, post, upload);
             }
         } catch (IllegalArgumentException e) {
             status = 400;
@@ -77,7 +84,7 @@ public class Server {
         send(ex, status, "application/json; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
     }
 
-    private String route(String route, Map<String, String> p, boolean post) {
+    private String route(String route, Map<String, String> p, boolean post, String upload) {
         // ---- reading (GET)
         switch (route) {
             case "playlists":
@@ -96,6 +103,8 @@ public class Server {
                 return Json.home(engine);
             case "stats":
                 return Json.stats(engine.stats());
+            case "mixes":
+                return Json.mixes(engine.mixChoices());
             case "undo":
                 if (!post) return Json.undo(engine);     // GET: what would be undone; POST (below): undo it
                 break;
@@ -131,6 +140,18 @@ public class Server {
             case "playlist/sort":
                 engine.sort(intParam(p, "id"), p.get("field"), p.getOrDefault("order", "asc"));
                 result = Json.ok();
+                break;
+            case "playlist/move":
+                engine.moveSong(intParam(p, "id"), intParam(p, "songId"), p.get("direction"));
+                result = Json.ok();
+                break;
+            case "playlist/import":
+                result = Json.imported(engine.importPlaylist(upload), engine);
+                break;
+
+            // Smart Mixes
+            case "mix/make":
+                result = Json.summary(engine.makeMix(p.get("type"), p.get("value")), engine);
                 break;
 
             // player
@@ -192,6 +213,25 @@ public class Server {
         return result;
     }
 
+    /** Sends a playlist as a text file. "attachment" tells the browser to save it instead of showing it. */
+    private void sendExport(HttpExchange ex, int id) throws IOException {
+        String text;
+        String fileName;
+        synchronized (engine) {
+            text = engine.exportPlaylist(id);
+            fileName = PlaylistFile.fileName(engine.playlist(id).name);
+        }
+        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+        send(ex, 200, "text/plain; charset=utf-8", text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The text of an uploaded file. Anything bigger than a playlist file can be is refused without reading it all. */
+    private static String readUpload(HttpExchange ex) throws IOException {
+        byte[] bytes = ex.getRequestBody().readNBytes(PlaylistFile.MAX_SIZE + 1);
+        if (bytes.length > PlaylistFile.MAX_SIZE) throw new IllegalArgumentException(PlaylistFile.TOO_BIG);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
     private void save() {
         try {
             store.save(engine);
@@ -240,6 +280,7 @@ public class Server {
         if (name.endsWith(".css")) return "text/css; charset=utf-8";
         if (name.endsWith(".js")) return "text/javascript; charset=utf-8";
         if (name.endsWith(".woff2")) return "font/woff2";
+        if (name.endsWith(".ttf")) return "font/ttf";
         if (name.endsWith(".txt")) return "text/plain; charset=utf-8";
         if (name.endsWith(".svg")) return "image/svg+xml";
         if (name.endsWith(".png")) return "image/png";

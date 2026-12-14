@@ -19,7 +19,7 @@ class PlaybackState {
 
     private final Map<Integer, Song> songs;
     private final Map<Integer, Playlist> playlists;
-    private final ListeningStats listening;                  // every play is also logged here, for the Stats page
+    private final ListeningStats listening;                  // every play is also logged here, for the Insights page
 
     final ArrayDeque<Integer> recent = new ArrayDeque<>();   // newest first
     final ArrayDeque<Integer> queue = new ArrayDeque<>();    // "play next": first in, first out
@@ -69,7 +69,7 @@ class PlaybackState {
         if (!songs.containsKey(playlistPosSongId)) playlistPosSongId = currentSongId;
     }
 
-    /** A playlist was deleted: keep the current song and play on from All Songs. */
+    /** A playlist was deleted: keep the current song and play on from Library. */
     void playlistDeleted(int id) {
         if (activePlaylistId == id) {
             activePlaylistId = MusicEngine.LIBRARY_ID;

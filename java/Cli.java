@@ -2,6 +2,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
@@ -18,13 +19,17 @@ import java.util.Locale;
  * Before each command the data is loaded fresh from data/music.db and saved again afterwards,
  * so changes made here show up on the website after a restart of the server (and the other way round).
  * The undo history is kept here between commands, so 'undo' works across them.
+ * Older command names still work next to the new ones: 'liked' = 'favourites', 'recent' = 'history',
+ * 'stats' = 'insights'.
  */
 public class Cli {
+    private final Path base;               // the project folder: exported files go to its "exports" folder
     private final DataStore store;
     private final UndoHistory history = new UndoHistory();
     private MusicEngine engine;
 
     Cli(Path base) {
+        this.base = base;
         this.store = new DataStore(base.resolve("data"));
     }
 
@@ -61,7 +66,7 @@ public class Cli {
 
         switch (cmd) {
             case "help", "?" -> help();
-            case "songs" -> printSongs("All Songs", engine.songsOf(MusicEngine.LIBRARY_ID, rest));
+            case "songs", "library" -> printSongs(MusicEngine.LIBRARY_NAME, engine.songsOf(MusicEngine.LIBRARY_ID, rest));
             case "search" -> {
                 need(a, 1, "search <text>");
                 printSongs("Search: " + rest, engine.songsOf(MusicEngine.LIBRARY_ID, rest));
@@ -73,7 +78,7 @@ public class Cli {
                 String query = rest.contains(" ") ? rest.substring(rest.indexOf(' ') + 1) : "";
                 printSongs(p.name, engine.songsOf(p.id, query));
             }
-            case "liked" -> printSongs("Liked Songs", engine.songsOf(MusicEngine.LIKED_ID, ""));
+            case "favourites", "favorites", "liked" -> printSongs(MusicEngine.FAVOURITES_NAME, engine.songsOf(MusicEngine.LIKED_ID, ""));
             case "new", "create" -> {
                 need(a, 1, "new <name>");
                 Playlist p = engine.createPlaylist(rest);
@@ -152,14 +157,14 @@ public class Cli {
             case "like" -> {
                 need(a, 1, "like <song>");
                 Song s = engine.toggleLike(number(a[0]));
-                System.out.println((s.liked ? "Liked " : "Unliked ") + s.title);
+                System.out.println(s.liked ? "Added " + s.title + " to Favourites" : "Removed " + s.title + " from Favourites");
                 return true;
             }
-            case "recent" -> printSongs("Recently played", engine.recentSongs(rest));
-            case "top" -> printSongs("Most played", engine.topSongs(10));
-            case "clear-recent" -> {
+            case "history", "recent" -> printSongs("History", engine.recentSongs(rest));
+            case "top" -> printSongs("Most heard", engine.topSongs(10));
+            case "clear-history", "clear-recent" -> {
                 engine.recentClear();
-                System.out.println("Recently played cleared. (Type 'undo' to bring it back.)");
+                System.out.println("History cleared. (Type 'undo' to bring it back.)");
                 return true;
             }
             case "undo" -> {
@@ -168,22 +173,54 @@ public class Cli {
                 if (next != null) System.out.println("Next undo would be: " + next);
                 return true;
             }
-            case "stats" -> printStats();
+            case "insights", "stats" -> printStats();
+            case "move" -> {
+                need(a, 3, "move <playlist> <song> <up|down>");
+                int pl = playlistId(a[0]);
+                engine.moveSong(pl, number(a[1]), a[2].toLowerCase());
+                printSongs(engine.playlist(pl).name, engine.songsOf(pl, ""));
+                return true;
+            }
+            case "mixes" -> printMixes();
+            case "mix" -> {
+                need(a, 2, "mix <genre|artist|decade> <value>   (type 'mixes' to see what you can make)");
+                Playlist p = engine.makeMix(a[0], rest.substring(rest.indexOf(' ') + 1));
+                printSongs("Made " + p.name + ", playlist " + p.id, engine.songsOf(p.id, ""));
+                return true;
+            }
+            case "export" -> {
+                need(a, 1, "export <playlist> [file]");
+                Playlist p = engine.playlist(playlistId(a[0]));
+                Path file = a.length > 1 ? path(rest.substring(rest.indexOf(' ') + 1))
+                                         : base.resolve("exports").resolve(PlaylistFile.fileName(p.name));
+                writeFile(file, engine.exportPlaylist(p.id));
+                System.out.println("Exported " + p.name + " (" + p.songIds.size() + " songs) to " + file);
+            }
+            case "import" -> {
+                need(a, 1, "import <file>");
+                MusicEngine.ImportResult r = engine.importPlaylist(readFile(path(rest)));
+                Playlist p = r.playlist();
+                printSongs("Imported " + p.name + ", playlist " + p.id, engine.songsOf(p.id, ""));
+                if (!r.skipped().isEmpty()) {
+                    System.out.println("Skipped, not in your library: " + String.join(", ", r.skipped()));
+                }
+                return true;
+            }
             case "queue" -> {
                 if (a.length == 0) {
-                    printSongs("Play next", engine.queuedSongs());
+                    printSongs("Queue", engine.queuedSongs());
                     return false;
                 }
                 switch (a[0].toLowerCase()) {
                     case "add" -> {
                         need(a, 2, "queue add <song>");
                         for (int id : songIds(a, 1)) engine.queueAdd(id);
-                        printSongs("Play next", engine.queuedSongs());
+                        printSongs("Queue", engine.queuedSongs());
                     }
                     case "remove", "rm" -> {
                         need(a, 2, "queue remove <position>");
                         engine.queueRemove(number(a[1]) - 1);
-                        printSongs("Play next", engine.queuedSongs());
+                        printSongs("Queue", engine.queuedSongs());
                     }
                     case "clear" -> {
                         engine.queueClear();
@@ -202,33 +239,38 @@ public class Cli {
 
     private void help() {
         System.out.println("""
-            Songs and playlists are referred to by their number (#). For playlists you can also use 'all' or 'liked'.
+            Songs and playlists are referred to by their number (#). For playlists you can also use 'library' or 'favourites'.
 
-              songs [text]                 list all songs (optionally filtered)
+              songs [text]                 the library: every song (optionally filtered)
               search <text>                search by title or artist
               playlists                    list playlists
               show <playlist> [text]       songs in a playlist
-              liked                        liked songs
+              favourites                   your favourite songs
               new <name>                   create a playlist
               rename <playlist> <name>     rename a playlist
               delete <playlist>            delete a playlist
               add <playlist> <song>...     add one or more songs
               remove <playlist> <song>...  remove one or more songs
+              move <playlist> <song> <up|down>   move a song one place up or down
               shuffle <playlist>           shuffle the order
               sort <playlist> <field> [asc|desc]
                                            field: title artist album genre year duration plays added
-              play <song>                  play from All Songs
+              mixes                        the Smart Mixes you can make
+              mix <genre|artist|decade> <value>   make one, e.g. mix genre Pop, mix decade 2010s
+              export <playlist> [file]     save a playlist as a text file (default: the exports folder)
+              import <file>                make a playlist from a playlist file
+              play <song>                  play from the library
               play <playlist> <song>       play from a playlist
               next / prev / now            move through the playlist (no sound)
               repeat <off|all|one>
-              like <song>                  like / unlike
-              queue                        show the play-next queue
+              like <song>                  add to / remove from Favourites
+              queue                        show the queue
               queue add <song>... / queue remove <pos> / queue clear
-              recent [text]                recently played
-              clear-recent                 empty the recently played list
-              top                          your 10 most played songs
-              stats                        listening stats: totals, top artists and genres, last 7 days
-              undo                         undo the last change to playlists, likes, the queue or history
+              history [text]               songs you played lately
+              clear-history                empty the history
+              top                          your 10 most heard songs
+              insights                     listening insights: totals, top artists and genres, last 7 days
+              undo                         undo the last change to playlists, favourites, the queue or history
               quit""");
     }
 
@@ -248,17 +290,24 @@ public class Cli {
     }
 
     private void printPlaylists() {
-        System.out.printf("  %-6s %-30s %s%n", "#", "Name", "Songs");
-        System.out.printf("  %-6s %-30s %d%n", "all", "All Songs", engine.playlist(MusicEngine.LIBRARY_ID).songIds.size());
-        System.out.printf("  %-6s %-30s %d%n", "liked", "Liked Songs", engine.playlist(MusicEngine.LIKED_ID).songIds.size());
+        System.out.printf("  %-11s %-30s %s%n", "#", "Name", "Songs");
+        System.out.printf("  %-11s %-30s %d%n", "library", MusicEngine.LIBRARY_NAME, engine.playlist(MusicEngine.LIBRARY_ID).songIds.size());
+        System.out.printf("  %-11s %-30s %d%n", "favourites", MusicEngine.FAVOURITES_NAME, engine.playlist(MusicEngine.LIKED_ID).songIds.size());
         for (Playlist p : engine.userPlaylists()) {
-            System.out.printf("  %-6d %-30s %d%n", p.id, cut(p.name, 30), p.songIds.size());
+            System.out.printf("  %-11d %-30s %d%n", p.id, cut(p.name, 30), p.songIds.size());
+        }
+    }
+
+    private void printMixes() {
+        System.out.println("Smart Mixes you can make (type: mix <kind> <value>)");
+        for (MusicEngine.MixChoice c : engine.mixChoices()) {
+            System.out.printf("  %-7s %-22s -> %-26s %d songs%n", c.type(), cut(c.value(), 22), cut(c.name(), 26), c.songs().size());
         }
     }
 
     private void printStats() {
         ListeningStats.Report r = engine.stats();
-        System.out.println("Listening stats");
+        System.out.println("Insights");
         System.out.println("  All time:  " + plays(r.totalPlays()) + ", " + r.totalSeconds() / 60 + " minutes, "
                 + r.songsPlayed() + " of " + r.songCount() + " songs played");
         if (r.topSong() != null) System.out.println("  Top song:  " + r.topSong().title + " - " + r.topSong().artist);
@@ -295,12 +344,10 @@ public class Cli {
         }
         System.out.println("Now playing: " + s.title + " - " + s.artist + "  (" + time(s.duration) + ", no sound)");
         System.out.println("From: " + engine.activePlaylist().name + "   Repeat: " + engine.playback.repeat);
-        List<Song> up = engine.upNext(3);
-        if (!up.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            for (Song u : up) names.add(u.title);
-            System.out.println("Up next: " + String.join(", ", names));
-        }
+        List<String> names = new ArrayList<>();              // what plays next: queued songs first, then the playlist
+        for (Song q : engine.queuedSongs()) names.add(q.title);
+        for (Song u : engine.upNext(3)) names.add(u.title);
+        if (!names.isEmpty()) System.out.println("Queue: " + String.join(", ", names.subList(0, Math.min(3, names.size()))));
     }
 
     // ------------------------------------------------------------------ parsing helpers
@@ -319,8 +366,8 @@ public class Cli {
 
     private static int playlistId(String text) {
         return switch (text.toLowerCase()) {
-            case "all", "library" -> MusicEngine.LIBRARY_ID;
-            case "liked" -> MusicEngine.LIKED_ID;
+            case "library", "all" -> MusicEngine.LIBRARY_ID;
+            case "favourites", "favorites", "fav", "liked" -> MusicEngine.LIKED_ID;
             default -> number(text);
         };
     }
@@ -329,6 +376,32 @@ public class Cli {
         List<Integer> ids = new ArrayList<>();
         for (String s : Arrays.copyOfRange(a, from, a.length)) ids.add(number(s));
         return ids;
+    }
+
+    /** A path you typed. Quotes (added when you drag a file into the terminal) are removed;
+     *  a relative path starts in the project folder. */
+    private Path path(String typed) {
+        Path p = Path.of(typed.replace("\"", "").trim());
+        return p.isAbsolute() ? p : base.resolve(p);
+    }
+
+    private static String readFile(Path file) {
+        try {
+            if (!Files.isRegularFile(file)) throw new IllegalArgumentException("No file at " + file);
+            if (Files.size(file) > PlaylistFile.MAX_SIZE) throw new IllegalArgumentException(PlaylistFile.TOO_BIG);
+            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not read " + file + ": " + e.getMessage());
+        }
+    }
+
+    private static void writeFile(Path file, String text) {
+        try {
+            if (file.getParent() != null) Files.createDirectories(file.getParent());
+            Files.writeString(file, text, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not write " + file + ": " + e.getMessage());
+        }
     }
 
     private static String time(int seconds) {

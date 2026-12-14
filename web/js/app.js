@@ -7,16 +7,19 @@
 //   1. Talking to Java       api()
 //   2. Small helpers         $, esc, formatTime, toast
 //   3. Pages and sidebar     which page is open (it is also in the address: #home, #playlist/3, #stats ...)
-//   4. Page contents         Home, Playlists, a list of songs, History, Stats
-//   5. Player bar            the <audio> element, play / next / previous / repeat, up next
+//   4. Page contents         Home, Playlists, Smart Mixes, a list of songs, History, Insights
+//   5. Player bar            the <audio> element, play / next / previous / repeat, the queue
 //   6. Sleep timer           stop the music after a while
 //   7. Undo                  reverses the last change (Java keeps the stack)
 //   8. Buttons and events    what happens when you click things
 
 // ==================================================================== 1. Talking to Java
 
-/** Calls /api/<route>. Changes use POST; reading uses GET. Throws an Error with Java's message if it fails. */
-async function api(route, params = {}, post = false) {
+/**
+ * Calls /api/<route>. Changes use POST; reading uses GET. Throws an Error with Java's message if it fails.
+ * file (optional) is sent as it is, in the request body: used to import a playlist file.
+ */
+async function api(route, params = {}, post = false, file = null) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') query.set(key, value);
@@ -25,7 +28,7 @@ async function api(route, params = {}, post = false) {
 
   let response;
   try {
-    response = await fetch(url, { method: post ? 'POST' : 'GET' });
+    response = await fetch(url, { method: post ? 'POST' : 'GET', body: file });
   } catch (e) {
     throw new Error('Cannot reach the Java server. Is it running?');
   }
@@ -76,6 +79,9 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   queue: '<path d="M3 6h13M3 12h9M3 18h9"/><path d="M16 13.5v7l5-3.5z"/>',
   remove: '<path d="M18 6 6 18M6 6l12 12"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
 };
 
 function icon(name) {
@@ -116,7 +122,7 @@ async function run(action) {
 // ==================================================================== 3. Pages and sidebar
 
 const state = {
-  view: { type: 'home' },               // home | playlists | playlist (with id) | recent | stats
+  view: { type: 'home' },               // home | playlists | mixes | playlist (with id) | recent | stats
   playlists: [],                        // every playlist (summary only), for "Add to playlist"
   current: null,                        // the playlist shown right now (with its songs)
   player: null,                         // what Java says is playing
@@ -129,7 +135,7 @@ function viewFromHash() {
   const hash = location.hash.slice(1);
   const m = hash.match(/^playlist\/(-?\d+)$/);
   if (m) return { type: 'playlist', id: Number(m[1]) };
-  if (['playlists', 'recent', 'stats'].includes(hash)) return { type: hash };
+  if (['playlists', 'mixes', 'recent', 'stats'].includes(hash)) return { type: hash };
   return { type: 'home' };
 }
 
@@ -205,15 +211,20 @@ async function loadView() {
   if (v.type === 'home') {
     const home = await api('home');
     const playing = state.player && state.player.song;
-    setHeader('Home', greeting(), plural(home.songCount, 'song') + ' · ' + plural(home.playlistCount, 'playlist')
+    setHeader('Home', 'What are we playing?', plural(home.songCount, 'song') + ' · ' + plural(home.playlistCount, 'playlist')
       + ' · pick up where you left off', playing || { letter: '♪' });
     $('content').innerHTML = homeHtml(home);
   } else if (v.type === 'playlists') {
     const home = await api('home');
     const mine = home.playlists.filter((p) => !p.builtIn).length;
-    setHeader('Library', 'Playlists', plural(mine, 'playlist') + ' of your own, plus All Songs and Liked Songs');
+    setHeader('Browse', 'Playlists', plural(mine, 'playlist') + ' of your own, plus Library and Favourites');
     $('content').innerHTML = `<div class="pl-grid">${home.playlists.map(playlistCard).join('')}
-      <button class="pl-new" data-action="new-playlist">${icon('plus')}New playlist</button></div>`;
+      <button class="pl-new" data-action="new-playlist">${icon('plus')}New playlist</button>
+      <button class="pl-new" data-action="import" title="Make a playlist from a VYBE playlist file (.txt)">${icon('upload')}Import from a file</button></div>`;
+  } else if (v.type === 'mixes') {
+    const data = await api('mixes');
+    setHeader('Made for you', 'Smart Mixes', 'Pick a genre, an artist or a decade and VYBE makes a playlist of it');
+    $('content').innerHTML = mixesHtml(data.mixes);
   } else if (v.type === 'playlist') {
     const p = await api('playlist', { id: v.id, q });
     state.current = p;
@@ -222,17 +233,19 @@ async function loadView() {
       plural(p.count, 'song') + ' · ' + formatTime(p.duration), p.songs.find((s) => s.cover) || { letter: p.name.charAt(0) });
     $('rename-btn').hidden = p.builtIn;
     $('delete-btn').hidden = p.builtIn;
-    $('content').innerHTML = songTable(p.songs, !p.builtIn);
+    $('export-btn').href = '/api/playlist/export?id=' + p.id;     // Java sends the file; the browser saves it
+    // Up / down buttons only show the whole list: while searching, a song's neighbour may be hidden.
+    $('content').innerHTML = songTable(p.songs, !p.builtIn, !q);
   } else if (v.type === 'recent') {
     const data = await api('recent', { q });
     songs = data.songs;
-    setHeader('History', 'Recently played', 'Newest first, up to 20 songs. Clearing it keeps your stats.',
+    setHeader('Your listening', 'History', 'Newest first, up to 20 songs. Clearing it keeps your insights.',
       data.songs[0] || { letter: '↺' });
-    $('content').innerHTML = songTable(data.songs, false);
+    $('content').innerHTML = songTable(data.songs, false, false);
     $('clear-recent-btn').disabled = !data.songs.length && !q;
   } else {
     const stats = await api('stats');
-    setHeader('Your listening', 'Stats', 'All time, and the last 7 days');
+    setHeader('Your listening', 'Insights', 'All time, and the last 7 days');
     $('content').innerHTML = statsHtml(stats);
   }
   state.firstSongId = songs.length ? songs[0].id : null;
@@ -240,7 +253,7 @@ async function loadView() {
   highlightPlaying();
 }
 
-/** The blue banner at the top of a page: a big cover (or a letter), the kind of page, its name and a line of info. */
+/** The banner at the top of a page: a big cover (or a letter), the kind of page, its name and a line of info. */
 function setHeader(kind, title, info, cover = null) {
   $('list-kind').textContent = kind;
   $('list-title').textContent = title;
@@ -255,23 +268,18 @@ function setHeader(kind, title, info, cover = null) {
 
 // ---- Home
 
-/** "Good morning", "Good evening" ... for the Home page's banner. */
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour < 5) return 'Good night';
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
-}
-
-/** A playlist card (Playlists page): a 2 x 2 collage of its covers (or one cover, or a letter), its name and size. */
-function playlistCard(p) {
-  const covers = p.covers || [];
-  const art = covers.length >= 4
+/** A 2 x 2 collage of covers (or one cover, or a coloured letter), for playlist and Smart Mix cards. */
+function collage(covers, hue, letter) {
+  return covers.length >= 4
     ? `<span class="pl-art">${covers.map((c) => `<img src="${esc(c)}" alt="" loading="lazy">`).join('')}</span>`
     : covers.length
       ? `<span class="pl-art single"><img src="${esc(covers[0])}" alt="" loading="lazy"></span>`
-      : `<span class="pl-art single"><span class="tile" style="--hue:${hueFor(p.id)}">${esc(p.name.charAt(0))}</span></span>`;
+      : `<span class="pl-art single"><span class="tile" style="--hue:${hue}">${esc(letter)}</span></span>`;
+}
+
+/** A playlist card (Playlists page): its covers, its name and size. */
+function playlistCard(p) {
+  const art = collage(p.covers || [], hueFor(p.id), p.name.charAt(0));
   return `
     <div class="pl-card" data-list-id="${p.id}">
       <button class="pl-open" data-open-list="${p.id}" title="Open ${esc(p.name)}">
@@ -285,8 +293,29 @@ function playlistCard(p) {
 }
 
 /**
+ * Smart Mixes: one card per mix Java says you can make, grouped into genres, artists and decades.
+ * A click asks Java to make that playlist (Java picks the songs).
+ */
+function mixesHtml(mixes) {
+  if (!mixes.length) return '<p class="muted empty">Add a few more songs and mixes will show up here.</p>';
+  const groups = [['genre', 'Genres'], ['artist', 'Artists'], ['decade', 'Decades']];
+  return groups.map(([type, heading]) => {
+    const cards = mixes.filter((m) => m.type === type).map((m) => `
+      <div class="pl-card">
+        <button class="pl-open" data-make-mix data-type="${esc(m.type)}" data-value="${esc(m.value)}" title="Make the playlist ${esc(m.name)}">
+          ${collage(m.covers, hueFor(m.count * 7), m.value.charAt(0))}
+          <span class="pl-name">${esc(m.name)}</span>
+          <span class="muted">${plural(m.count, 'song')}</span>
+          <span class="round-play" aria-hidden="true">${icon('plus')}</span>
+        </button>
+      </div>`).join('');
+    return cards ? `<section class="mix-section"><div class="section-head"><h2>${heading}</h2></div><div class="pl-grid">${cards}</div></section>` : '';
+  }).join('');
+}
+
+/**
  * Home: a tile per playlist (click to open it, round button to play it),
- * then rows of recently played and most played songs (click a card to play it).
+ * then rows of History and most heard songs (click a card to play it).
  */
 function homeHtml(data) {
   const tiles = data.playlists.map((p) => `
@@ -317,14 +346,14 @@ function homeHtml(data) {
     <section class="home-section"><div class="quick-grid">${tiles}</div></section>
     <section class="home-section">
       <div class="section-head">
-        <h2>Recently played</h2>
+        <h2>History</h2>
         ${data.recent.length ? '<a class="pill-link" href="#recent">Show all</a>' : ''}
       </div>
       ${cards(data.recent, 'Songs you play will show up here.')}
     </section>
     <section class="home-section">
-      <div class="section-head"><h2>Your most played</h2><a class="pill-link" href="#stats">Stats</a></div>
-      ${cards(data.top, 'Play a few songs and your favourites will show up here.')}
+      <div class="section-head"><h2>Most heard</h2><a class="pill-link" href="#stats">Insights</a></div>
+      ${cards(data.top, 'Play a few songs and the ones you hear most will show up here.')}
     </section>`;
 }
 
@@ -341,15 +370,18 @@ async function cardAction(el) {
     await go({ type: 'playlist', id: Number(d.openList) });
   } else if (d.playSong !== undefined) {
     if (p && p.song && p.song.id === Number(d.playSong) && audio.getAttribute('src')) return togglePlay();
-    const playlistId = d.playIn !== undefined ? Number(d.playIn) : -1;   // Home rows play on through All Songs
+    const playlistId = d.playIn !== undefined ? Number(d.playIn) : -1;   // Home rows play on through Library
     await playerAction('player/play', { playlistId, songId: d.playSong });
   }
 }
 
-// ---- A list of songs (a playlist, All Songs, Liked, History)
+// ---- A list of songs (a playlist, Library, Favourites, History)
 
-/** A table of songs. canRemove adds a "Remove" button (only in your own playlists). */
-function songTable(songs, canRemove) {
+/**
+ * A table of songs. canRemove adds a "Remove" button (only in your own playlists);
+ * canMove adds "Move up" / "Move down" (in a playlist, when the whole list is shown).
+ */
+function songTable(songs, canRemove, canMove) {
   if (!songs.length) {
     return `<p class="muted empty">${$('search').value ? 'No songs match your search.' : 'No songs here yet.'}</p>`;
   }
@@ -369,9 +401,10 @@ function songTable(songs, canRemove) {
       <td class="hide-small num-col">${s.plays}</td>
       <td class="num-col">${formatTime(s.duration)}</td>
       <td class="row-actions">
-        <button data-action="like" class="icon-btn${s.liked ? ' liked' : ''}" title="${s.liked ? 'Unlike' : 'Like'}" aria-label="${s.liked ? 'Unlike' : 'Like'}">${icon('heart')}</button>
+        ${canMove ? `<span class="move-pair"><button data-action="up" class="icon-btn" title="Move up" aria-label="Move up"${i === 0 ? ' disabled' : ''}>${icon('up')}</button><button data-action="down" class="icon-btn" title="Move down" aria-label="Move down"${i === songs.length - 1 ? ' disabled' : ''}>${icon('down')}</button></span>` : ''}
+        <button data-action="like" class="icon-btn${s.liked ? ' liked' : ''}" title="${s.liked ? 'Remove from Favourites' : 'Add to Favourites'}" aria-label="${s.liked ? 'Remove from Favourites' : 'Add to Favourites'}">${icon('heart')}</button>
         <button data-action="add" class="icon-btn" title="Add to a playlist" aria-label="Add to a playlist">${icon('plus')}</button>
-        <button data-action="queue" class="icon-btn" title="Play next (add to queue)" aria-label="Play next">${icon('queue')}</button>
+        <button data-action="queue" class="icon-btn" title="Add to the queue" aria-label="Add to the queue">${icon('queue')}</button>
         ${canRemove ? `<button data-action="remove" class="icon-btn danger" title="Remove from this playlist" aria-label="Remove from this playlist">${icon('remove')}</button>` : ''}
       </td>
     </tr>`).join('');
@@ -381,7 +414,7 @@ function songTable(songs, canRemove) {
     </table>`;
 }
 
-// ---- Stats
+// ---- Insights
 
 /** A table twin for a chart, so every value can be read without hovering. */
 function tableView(headers, rows) {
@@ -446,7 +479,7 @@ function rankBars(list, nothing) {
 
 function statsHtml(s) {
   if (!s.totalPlays) {
-    return '<section class="card-box"><p class="muted empty">Nothing played yet. Play a few songs and your stats will show up here.</p></section>';
+    return '<section class="card-box"><p class="muted empty">Nothing played yet. Play a few songs and your insights will show up here.</p></section>';
   }
   const top = s.topSong;
   const share = Math.round((s.songsPlayed / Math.max(1, s.songCount)) * 100);
@@ -564,10 +597,10 @@ function showNowPlaying() {
   showNowLike();
 }
 
-/** Up next (in the drawer): songs waiting in the queue (each can be removed), then what follows in the playlist. */
+/** The Queue drawer: the songs you added (each can be removed), then what follows in the playlist. */
 async function loadQueue() {
   const data = await api('queue');
-  $('queue-count').textContent = data.queued.length;          // the number on the Up next button
+  $('queue-count').textContent = data.queued.length;          // the number on the Queue button
   $('queue-count').hidden = !data.queued.length;
   const playlistId = state.player ? state.player.playlistId : -1;
   const row = (s, end, extra = '') => `<li><div class="row no-rank${extra}">
@@ -576,7 +609,7 @@ async function loadQueue() {
   const queued = data.queued.length
     ? '<ol class="rows">' + data.queued.map((s, i) => row(s,
         `<button class="icon-btn" data-q="remove" data-index="${i}" title="Remove from the queue" aria-label="Remove ${esc(s.title)} from the queue">${icon('remove')}</button>`)).join('') + '</ol>'
-    : '<p class="muted empty">Empty. Use the queue button on a song to play it next.</p>';
+    : '<p class="muted empty">Nothing added yet. Use the queue button on a song to play it next.</p>';
 
   const next = data.next.length
     ? '<ol class="rows">' + data.next.slice(0, 5).map((s) => `<li><button class="row no-rank" data-play-song="${s.id}" data-play-in="${playlistId}" title="Play ${esc(s.title)}">
@@ -584,9 +617,9 @@ async function loadQueue() {
     : '<p class="muted empty">End of the playlist.</p>';
 
   $('upnext').innerHTML = `
-    <h3>Queue ${data.queued.length ? `(${data.queued.length}) <button class="small" data-q="clear">Clear</button>` : ''}</h3>
+    <h3>Added by you ${data.queued.length ? `(${data.queued.length}) <button class="small" data-q="clear">Clear</button>` : ''}</h3>
     ${queued}
-    <h3>Next from ${esc(data.playlistName)}</h3>
+    <h3>Then from ${esc(data.playlistName)}</h3>
     ${next}`;
   highlightPlaying();
 }
@@ -610,14 +643,14 @@ function togglePlay() {
   else audio.pause();
 }
 
-/** The heart next to the playing song: filled if it is liked. */
+/** The heart next to the playing song: filled if it is in Favourites. */
 function showNowLike() {
   const song = state.player && state.player.song;
   const b = $('now-like');
   b.hidden = !song;
   if (!song) return;
   b.classList.toggle('liked', song.liked);
-  b.title = song.liked ? 'Unlike' : 'Like';
+  b.title = song.liked ? 'Remove from Favourites' : 'Add to Favourites';
   b.setAttribute('aria-label', b.title);
 }
 
@@ -810,6 +843,13 @@ async function change(action, message, canUndo = true) {
   if (message) toast(message, canUndo);
 }
 
+/** A playlist was just made (New, Smart Mix or Import): update the sidebar and Undo, then open it. */
+async function openNewPlaylist(id, message) {
+  await Promise.all([loadPlaylists(), refreshUndo()]);
+  await go({ type: 'playlist', id });
+  toast(message, true);
+}
+
 // ==================================================================== 8. Buttons and events
 
 // Tabs and links change the address (#stats, #playlist/3 ...): open that page.
@@ -818,6 +858,10 @@ window.addEventListener('hashchange', () => run(() => openView(viewFromHash())))
 // Clicks on the page: cards, rows, and the buttons on a song row.
 $('content').addEventListener('click', (e) => {
   if (e.target.closest('[data-action="new-playlist"]')) return run(newPlaylist);
+  if (e.target.closest('[data-action="import"]')) return $('import-file').click();     // opens the file picker
+
+  const mix = e.target.closest('[data-make-mix]');
+  if (mix) return run(() => makeMix(mix.dataset.type, mix.dataset.value));
 
   const card = e.target.closest('[data-play-list], [data-open-list], [data-play-song]');
   if (card) return run(() => cardAction(card));
@@ -829,7 +873,7 @@ $('content').addEventListener('click', (e) => {
 
   run(async () => {
     if (!button) {
-      // In History there is no playlist to move through, so play from All Songs.
+      // In History there is no playlist to move through, so play from Library.
       const playlistId = state.view.type === 'playlist' ? state.view.id : -1;
       await playerAction('player/play', { playlistId, songId });
       return;
@@ -845,7 +889,20 @@ $('content').addEventListener('click', (e) => {
       case 'queue': {
         const p = await api('queue/add', { songId }, true);
         await loadQueue();
-        toast('"' + title + '" plays next (' + p.queueCount + ' in the queue)');
+        toast('"' + title + '" added to the queue (' + plural(p.queueCount, 'song') + ' waiting)');
+        break;
+      }
+      case 'up':
+      case 'down': {
+        const direction = button.dataset.action;
+        await change(() => api('playlist/move', { id: state.view.id, songId, direction }, true));
+        // The list was drawn again: put the keyboard focus back on the moved song's arrow
+        // (the other arrow once it reaches the top or the bottom, where this one is turned off).
+        const movedRow = document.querySelector(`tr[data-song-id="${songId}"]`);
+        const same = movedRow && movedRow.querySelector(`[data-action="${direction}"]`);
+        const other = movedRow && movedRow.querySelector(`[data-action="${direction === 'up' ? 'down' : 'up'}"]`);
+        if (same && !same.disabled) same.focus();
+        else if (other) other.focus();
         break;
       }
       case 'remove':
@@ -856,7 +913,7 @@ $('content').addEventListener('click', (e) => {
   });
 });
 
-// The Up next drawer: remove from the queue, clear it, or play a song from "Next from".
+// The Queue drawer: remove a song you added, clear them, or play a song from "Then from".
 $('upnext').addEventListener('click', (e) => {
   const q = e.target.closest('[data-q]');
   if (q && q.dataset.q === 'remove') return run(() => change(() => api('queue/remove', { index: q.dataset.index }, true), 'Removed from the queue'));
@@ -869,7 +926,7 @@ $('upnext').addEventListener('click', (e) => {
 function addToPlaylist(songId) {
   const mine = state.playlists.filter((p) => !p.builtIn);
   if (!mine.length) {
-    toast('Make a playlist first, on the Playlists tab');
+    toast('Make a playlist first: All Playlists, then New playlist');
     return;
   }
   $('add-choices').innerHTML = mine.map((p) =>
@@ -906,10 +963,29 @@ async function newPlaylist() {
   const name = await askName('New playlist', '');
   if (name === null) return;
   const p = await api('playlist/create', { name }, true);
-  await Promise.all([loadPlaylists(), refreshUndo()]);
-  await go({ type: 'playlist', id: p.id });
-  toast('Created ' + p.name + '. Add songs from Songs with the + button.', true);
+  await openNewPlaylist(p.id, 'Created ' + p.name + '. Add songs from Library with the + button.');
 }
+
+/** Smart Mixes: Java picks the songs (SmartMix and its subclasses) and makes the playlist. */
+async function makeMix(type, value) {
+  const p = await api('mix/make', { type, value }, true);
+  await openNewPlaylist(p.id, 'Made ' + p.name + ' with ' + plural(p.count, 'song'));
+}
+
+// Import: the chosen file goes to Java as it is. Java checks it (PlaylistFile) and makes the playlist,
+// or answers with an error that says which line is wrong.
+$('import-file').addEventListener('change', () => run(async () => {
+  const file = $('import-file').files[0];
+  $('import-file').value = '';                     // so choosing the same file again works too
+  if (!file) return;
+  const r = await api('playlist/import', {}, true, file);
+  let message = 'Imported ' + r.playlist.name + ' with ' + plural(r.playlist.count, 'song');
+  if (r.skipped.length) {
+    message += '. Skipped ' + plural(r.skipped.length, 'song') + ' not in your library: ' + r.skipped.slice(0, 2).join(', ')
+      + (r.skipped.length > 2 ? ' and ' + (r.skipped.length - 2) + ' more' : '');
+  }
+  await openNewPlaylist(r.playlist.id, message);
+}));
 
 $('new-playlist').addEventListener('click', () => run(newPlaylist));     // "+ New" in the sidebar
 
@@ -957,7 +1033,7 @@ $('search').addEventListener('input', () => {
 });
 
 // Header Play button: start the open list from its first song, or pause / carry on if it is already playing.
-// History is not a playlist, so its songs play from All Songs.
+// History is not a playlist, so its songs play from Library.
 $('play-all-btn').addEventListener('click', () => run(async () => {
   if (isOpenListPlaying() && audio.getAttribute('src')) return togglePlay();
   if (state.firstSongId === null) return toast('No songs here yet');
@@ -967,7 +1043,7 @@ $('play-all-btn').addEventListener('click', () => run(async () => {
 
 $('clear-recent-btn').addEventListener('click', () => run(async () => {
   $('search').value = '';
-  await change(() => api('recent/clear', {}, true), 'History cleared (play counts and stats are kept)');
+  await change(() => api('recent/clear', {}, true), 'History cleared (play counts and insights are kept)');
 }));
 
 $('undo-btn').addEventListener('click', () => run(undo));
@@ -1077,7 +1153,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     run(() => playerAction('player/previous'));
   } else if (e.key === '/') {
-    // On pages without a search box this opens Songs first.
+    // On pages without a search box this opens Library first.
     e.preventDefault();
     run(async () => {
       if ($('toolbar').hidden) await go({ type: 'playlist', id: -1 });

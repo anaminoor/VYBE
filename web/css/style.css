@@ -1,25 +1,28 @@
-/* style.css - one dark blue theme. Colours are set once here and used everywhere below.
+/* style.css - one dark indigo-violet theme. Colours are set once here and used everywhere below.
    The layout: the library and your playlists on the left, the open page in the middle,
    and the player along the bottom. */
 
+/* Space Grotesk (free, SIL Open Font License). One file holds every weight from 300 to 700. */
 @font-face {
-  font-family: 'Inter';
-  src: url('../fonts/InterVariable.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: 'Space Grotesk';
+  src: url('../fonts/SpaceGrotesk.ttf') format('truetype');
+  font-weight: 300 700;
 }
 
 :root {
-  --bg: #0b1120;          /* the page: a deep navy */
-  --panel: #111a2e;       /* sidebar, player, cards, pop-ups */
-  --panel-2: #1a2742;     /* buttons, inputs, a row under the mouse */
-  --line: #26344f;
-  --text: #e9eef8;
-  --muted: #9aa8c3;
-  --accent: #4d8dff;      /* blue: text and icons in the accent (4.6 : 1 or more on every surface) */
-  --accent-2: #38bdf8;    /* sky blue: the other end of the gradients */
-  /* Filled buttons with words on them use a deeper blue, so white text on them reads well */
-  --button-fill: linear-gradient(135deg, #2563eb, #1d4ed8);
-  --glow: rgb(59 130 246 / 0.45);
+  --bg: #100f22;          /* the page: a deep indigo-navy */
+  --panel: #17162f;       /* sidebar, player, cards, pop-ups */
+  --panel-2: #221f40;     /* buttons, inputs, a row under the mouse */
+  --line: #302c55;
+  --text: #ecebf8;
+  --muted: #a9a6c8;       /* 6.7 : 1 or more on every surface */
+  --accent: #7c6cff;      /* indigo-violet: fills, icons, sliders, charts */
+  --accent-2: #a594ff;    /* the lighter shade: the other end of gradients, and violet text (6.2 : 1 or more) */
+  /* Filled buttons with words on them use a deeper violet, so white text on them reads well (5.3 : 1 or more) */
+  --button-fill: linear-gradient(135deg, #6352f0, #5443dc);
+  /* Round play buttons: white icons on violet (3.9 : 1 or more) */
+  --play-fill: linear-gradient(135deg, var(--accent), #5b4ae6);
+  --glow: rgb(124 108 255 / 0.45);
   --danger: #ff6b6b;
   --radius: 10px;
   --ease: 160ms ease;
@@ -32,7 +35,7 @@ html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.45 'Inter', system-ui, sans-serif;
+  font: 14px/1.45 'Space Grotesk', system-ui, sans-serif;
 }
 
 a { color: inherit; }
@@ -75,7 +78,7 @@ a { color: inherit; }
   align-items: center;
   gap: 16px;
   padding: 12px 20px;
-  background: linear-gradient(180deg, #15203a, var(--panel));
+  background: linear-gradient(180deg, #1b1936, var(--panel));
   border-top: 1px solid var(--line);
 }
 
@@ -108,7 +111,7 @@ button:disabled:active { transform: none; }
 select {
   appearance: none;
   padding-right: 34px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa8c3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a9a6c8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 14px;
@@ -136,6 +139,16 @@ select option { background: var(--panel); }
   height: 36px;
   padding: 0;
 }
+
+/* A link that looks like a round icon button (Export downloads a file, so it is a link) */
+a.icon-btn {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background-color: var(--panel-2);
+  color: inherit;
+  transition: border-color var(--ease);
+}
+a.icon-btn:hover { border-color: var(--accent); }
 
 /* A button with an icon and a word */
 .with-icon { display: inline-flex; align-items: center; gap: 8px; }
@@ -165,7 +178,7 @@ input[type="search"]:focus, dialog input:focus { border-color: var(--accent); ou
 input::placeholder { color: var(--muted); }
 dialog input { border-radius: var(--radius); }
 
-/* Sliders (progress and volume): a thin track that fills with the blue gradient up to --fill (set by app.js) */
+/* Sliders (progress and volume): a thin track that fills with the violet gradient up to --fill (set by app.js) */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
@@ -178,13 +191,13 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2)) 0 0 / var(--fill, 0%) 100% no-repeat, #2c3a58;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2)) 0 0 / var(--fill, 0%) 100% no-repeat, #2e2b52;
 }
 
 input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2)) 0 0 / var(--fill, 0%) 100% no-repeat, #2c3a58;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2)) 0 0 / var(--fill, 0%) 100% no-repeat, #2e2b52;
 }
 
 /* The round handle only shows when you point at the slider or tab to it */
@@ -222,7 +235,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
 .logo {
   margin: 0 10px 22px;
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.14em;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   -webkit-background-clip: text;
@@ -301,7 +314,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
 /* ---------- Undo, top right of the page ---------- */
 
 .top-actions { position: absolute; top: 16px; right: 24px; z-index: 4; }
-#undo-btn { background-color: rgb(11 17 32 / 0.55); }
+#undo-btn { background-color: rgb(16 15 34 / 0.55); }
 
 /* ---------- Banner at the top of each page ---------- */
 
@@ -310,7 +323,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
   align-items: flex-end;
   gap: 24px;
   padding: 56px 28px 24px;
-  background: linear-gradient(180deg, hsl(218 62% 32%), var(--bg));
+  background: linear-gradient(180deg, hsl(248 48% 33%), var(--bg));
 }
 
 .big-cover {
@@ -320,11 +333,11 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
-  background: linear-gradient(135deg, var(--accent), #1e3a8a);
+  background: linear-gradient(135deg, var(--accent), #3b2f99);
   display: grid;
   place-items: center;
   font-size: 64px;
-  font-weight: 800;
+  font-weight: 700;
   color: rgb(255 255 255 / 0.9);
 }
 
@@ -340,7 +353,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
   letter-spacing: 0.1em;
 }
 
-.banner h2 { margin: 0; font-size: 44px; line-height: 1.1; font-weight: 800; overflow-wrap: anywhere; }
+.banner h2 { margin: 0; font-size: 44px; line-height: 1.1; font-weight: 700; overflow-wrap: anywhere; }
 .banner p.muted { margin: 8px 0 0; color: rgb(255 255 255 / 0.78); }
 
 /* Big Play button on the right of the banner */
@@ -354,7 +367,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { opacity: 1; }
   flex: none;
   border: none;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--play-fill);
   color: #fff;
   box-shadow: 0 6px 24px var(--glow);
 }
@@ -466,7 +479,7 @@ table.songs th.num-col { text-align: right; }
 }
 
 /* The row that is playing: accent title and three little bars instead of the number */
-tr.playing .song-title { color: var(--accent); font-weight: 600; }
+tr.playing .song-title { color: var(--accent-2); font-weight: 600; }
 tr.playing .n { display: none; }
 .eq { display: none; height: 14px; gap: 2px; align-items: flex-end; justify-content: center; }
 tr.playing .eq { display: inline-flex; }
@@ -487,6 +500,7 @@ tr.playing .eq { display: inline-flex; }
   width: 32px;
   height: 32px;
   margin-left: 2px;
+  vertical-align: middle;
   background: transparent;
   border-color: transparent;
   color: var(--muted);
@@ -495,6 +509,9 @@ tr.playing .eq { display: inline-flex; }
 .row-actions .icon-btn:hover { color: var(--text); background: var(--panel); border-color: var(--line); }
 .row-actions .icon-btn.danger:hover { color: var(--danger); border-color: var(--danger); }
 
+/* Move up / move down: side by side here, one above the other on phones (see the end of the file) */
+.move-pair { display: inline-flex; vertical-align: middle; }
+
 /* A liked song: the heart is filled in */
 .icon-btn.liked { color: var(--accent); }
 .icon-btn.liked .icon { fill: currentColor; }
@@ -502,6 +519,11 @@ tr.playing .eq { display: inline-flex; }
 @media (hover: hover) {
   .row-actions button { opacity: 0; }
   tr:hover .row-actions button, tr:focus-within .row-actions button, .row-actions button.liked { opacity: 1; }
+  /* the arrow that can't be used (up on the first song, down on the last) stays dim */
+  tr:hover .row-actions button:disabled, tr:focus-within .row-actions button:disabled { opacity: 0.25; }
+}
+@media (hover: none) {
+  .row-actions button:disabled { opacity: 0.25; }
 }
 
 /* ---------- Home page ---------- */
@@ -538,7 +560,7 @@ tr.playing .eq { display: inline-flex; }
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--play-fill);
   color: #fff;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
   opacity: 0;
@@ -617,7 +639,7 @@ tr.playing .eq { display: inline-flex; }
 .card-title, .card-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-title { font-weight: 600; }
 .card-artist { font-size: 12px; }
-.card.playing .card-title { color: var(--accent); }
+.card.playing .card-title { color: var(--accent-2); }
 
 /* ---------- Playlists page: a card per playlist with a collage of its covers ---------- */
 
@@ -677,6 +699,11 @@ tr.playing .eq { display: inline-flex; }
 .pl-new .icon { width: 28px; height: 28px; }
 .pl-new:hover { color: var(--text); background-color: var(--panel); }
 
+/* Smart Mixes page: one row of cards per kind (genres, artists, decades). The round + shows what a click does. */
+.mix-section { margin: 4px 0 28px; }
+.mix-section .section-head h2 { font-size: 18px; }
+.pl-card .round-play .icon { width: 22px; height: 22px; }
+
 /* Show the play button on hover, on keyboard focus, and on whatever is playing */
 .quick:hover .round-play, .quick:focus-within .round-play, .quick.active-list .round-play,
 .pl-card:hover .round-play, .pl-card:focus-within .round-play, .pl-card.active-list .round-play,
@@ -691,7 +718,7 @@ tr.playing .eq { display: inline-flex; }
   .round-play { opacity: 1; transform: none; }
 }
 
-/* ---------- Compact song rows (Up next) ---------- */
+/* ---------- Compact song rows (Queue) ---------- */
 
 .rows { list-style: none; margin: 0; padding: 0; }
 .row {
@@ -714,7 +741,7 @@ button.row:active { transform: none; }
 .row-text b { font-weight: 600; }
 .row-text span { color: var(--muted); font-size: 12px; }
 .row-end { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.row.playing .row-text b { color: var(--accent); }
+.row.playing .row-text b { color: var(--accent-2); }
 
 /* ---------- Stats: rounded boxes ---------- */
 
@@ -735,7 +762,7 @@ button.row:active { transform: none; }
 .stats-grid .half { grid-column: span 2; }
 
 .stat-label { display: block; color: var(--muted); font-size: 13px; }
-.stat-value { display: block; margin-top: 6px; font-size: 26px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat-value { display: block; margin-top: 6px; font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .stat-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 
 /* The one big number on the page */
@@ -746,13 +773,13 @@ button.row:active { transform: none; }
   flex-direction: column;
   justify-content: space-between;
   gap: 20px;
-  background: linear-gradient(160deg, #1b3263, var(--panel) 70%);
+  background: linear-gradient(160deg, #2a2463, var(--panel) 70%);
 }
 .hero-number {
   display: block;
   margin: 8px 0 6px;
   font-size: clamp(56px, 6vw, 88px);
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.03em;
   background: linear-gradient(135deg, #fff, var(--accent-2));
@@ -903,10 +930,10 @@ button.row:active { transform: none; }
   min-width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--accent);
+  background: #5b4ae6;
   color: #fff;
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 14px;
   text-align: center;
 }
@@ -915,14 +942,14 @@ button.row:active { transform: none; }
 .buttons .play {
   width: 44px;
   height: 44px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--play-fill);
   color: #fff;
   box-shadow: 0 4px 18px var(--glow);
 }
 
 .buttons .play:hover {
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--play-fill);
   transform: scale(1.06);
 }
 
@@ -956,13 +983,13 @@ button.row:active { transform: none; }
 }
 .volume input { width: 110px; }
 
-/* Mute and Up next: plain icons until the mouse is over them */
+/* Mute and Queue: plain icons until the mouse is over them */
 #mute-btn, .upnext-btn { position: relative; background: none; border-color: transparent; color: var(--muted); }
 #mute-btn:hover, .upnext-btn:hover { color: var(--text); background: var(--panel-2); border-color: transparent; }
 #mute-btn .i-muted, #mute-btn.is-muted .i-sound { display: none; }
 #mute-btn.is-muted .i-muted { display: block; }
 
-/* How many songs wait in the queue, on the Up next button */
+/* How many songs wait in the queue, on the Queue button */
 .count {
   position: absolute;
   top: -2px;
@@ -991,7 +1018,7 @@ button.row:active { transform: none; }
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Up next: a drawer that slides in from the right ---------- */
+/* ---------- Queue: a drawer that slides in from the right ---------- */
 
 .drawer {
   inset: 0 0 0 auto;
@@ -1023,7 +1050,7 @@ button.row:active { transform: none; }
   padding: 20px 0 10px;
   background: var(--panel);
 }
-.drawer-head h2 { margin: 0; font-size: 22px; font-weight: 800; }
+.drawer-head h2 { margin: 0; font-size: 22px; font-weight: 700; }
 .drawer-head .icon-btn { background: none; border-color: transparent; color: var(--muted); }
 .drawer-head .icon-btn:hover { color: var(--text); background: var(--panel-2); }
 
@@ -1096,7 +1123,7 @@ dialog h3 { margin: 0 0 14px; }
   text-align: left;
 }
 .menu button:hover { background: var(--panel-2); }
-.menu button.selected { color: var(--accent); }
+.menu button.selected { color: var(--accent-2); }
 .menu button.selected::after { content: '✓'; font-weight: 700; }
 
 .toast {
@@ -1167,7 +1194,9 @@ dialog h3 { margin: 0 0 14px; }
   table.songs td:nth-child(2) { width: 100%; max-width: 0; }
   .song > div { min-width: 0; }
   .song-title, .song .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row-actions .icon-btn { width: 30px; height: 30px; margin-left: 0; }
+  .row-actions .icon-btn { width: 28px; height: 30px; margin-left: 0; }
+  .move-pair { flex-direction: column; }                /* ↑ above ↓, so the title keeps more room */
+  .move-pair .icon-btn { height: 24px; }
   .quick-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .quick-open { padding-right: 8px; gap: 10px; }
   .quick-art { width: 52px; height: 52px; }

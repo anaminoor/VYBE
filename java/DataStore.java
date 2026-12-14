@@ -80,7 +80,7 @@ public class DataStore {
             int added = addMissingSamples(e);   // songs added to SAMPLE_SONGS since this database was made
 
             // Built-in lists have negative ids, so ordering by id descending keeps the user's playlists first
-            // and then Liked Songs and All Songs, matching the order they were created in.
+            // and then Favourites and Library, matching the order they were created in.
             try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT * FROM playlists ORDER BY rowid")) {
                 while (rs.next()) {
                     Playlist p = new Playlist(rs.getInt("id"), rs.getString("name"));
@@ -122,7 +122,7 @@ public class DataStore {
             } catch (RuntimeException ex) {
                 System.out.println("Could not read the saved player state fully, using defaults where needed");
             }
-            e.ensureBuiltIns();                 // also puts the new songs in All Songs
+            e.ensureBuiltIns();                 // also puts the new songs in Library
             if (added > 0) {
                 save(e);
                 System.out.println("New sample songs added to the library: " + added);

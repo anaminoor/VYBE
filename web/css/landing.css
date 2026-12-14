@@ -38,9 +38,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-
   border-color: transparent;
   background: var(--button-fill);
   color: #fff;
-  box-shadow: 0 8px 28px rgb(59 130 246 / 0.4);
+  box-shadow: 0 8px 28px rgb(124 108 255 / 0.4);
 }
-.btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgb(59 130 246 / 0.55); }
+.btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgb(124 108 255 / 0.55); }
 
 .btn.ghost { background: rgb(255 255 255 / 0.04); }
 .btn.big { padding: 14px 26px; font-size: 16px; }
@@ -120,13 +120,13 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 .hero h1 {
   margin: 0 0 20px;
   font-size: clamp(44px, 6.4vw, 84px);
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.02;
   letter-spacing: -0.03em;
 }
 
 .grad {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2) 60%, #a5f3fc);
+  background: linear-gradient(135deg, var(--accent), var(--accent-2) 60%, #d6d0ff);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -137,7 +137,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; }
 
 .stats { display: flex; gap: 40px; margin: 44px 0 0; padding: 0; list-style: none; }
-.stats strong { display: block; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stats strong { display: block; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stats span { color: var(--muted); font-size: 13px; }
 
 /* The wall of album covers: tilted in 3D, the middle column a little lower, floating gently */
@@ -175,7 +175,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 .features h2, .closing h2 {
   margin: 0 0 10px;
   font-size: clamp(30px, 4vw, 44px);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
   text-align: center;
 }
@@ -187,11 +187,11 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   padding: 26px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: rgb(17 26 46 / 0.7);
+  background: rgb(23 22 47 / 0.7);
   backdrop-filter: blur(6px);
   transition: transform var(--ease), border-color var(--ease);
 }
-.feature:hover { transform: translateY(-4px); border-color: rgb(59 130 246 / 0.5); }
+.feature:hover { transform: translateY(-4px); border-color: rgb(124 108 255 / 0.5); }
 
 .f-icon {
   display: grid;
@@ -200,7 +200,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   height: 46px;
   margin-bottom: 18px;
   border-radius: 12px;
-  background: linear-gradient(135deg, hsl(var(--hue) 70% 55%), hsl(calc(var(--hue) + 40) 70% 40%));
+  background: linear-gradient(135deg, hsl(var(--hue) 70% 58%), hsl(calc(var(--hue) + 12) 62% 42%));   /* stays indigo-violet */
 }
 
 .f-icon svg {
@@ -222,11 +222,11 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   margin: 0 0 80px;
   padding: 60px 28px;
   border-radius: 28px;
-  background: linear-gradient(135deg, hsl(222 60% 30%), hsl(200 65% 26%));
+  background: linear-gradient(135deg, hsl(250 50% 33%), hsl(236 52% 24%));
   text-align: center;
 }
 .closing h2 { margin-bottom: 26px; }
-.closing .btn.primary { background: #fff; color: #0b1d45; box-shadow: 0 10px 30px rgb(0 0 0 / 0.35); }
+.closing .btn.primary { background: #fff; color: #1c1747; box-shadow: 0 10px 30px rgb(0 0 0 / 0.35); }
 
 .foot {
   display: flex;

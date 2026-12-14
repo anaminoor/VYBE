@@ -6,7 +6,7 @@ import java.util.Map;
  *
  * Data structure: a LinkedHashMap from song id to Song.
  *   - lookup by id is O(1), which every other part of the engine needs;
- *   - it remembers insertion order, so "All Songs" lists songs in the order they were added.
+ *   - it remembers insertion order, so "Library" lists songs in the order they were added.
  * Playlists only store song ids, so a change to a song here shows up everywhere.
  */
 class Library {
