@@ -13,6 +13,7 @@
   <div class="glow glow-1" aria-hidden="true"></div>
   <div class="glow glow-2" aria-hidden="true"></div>
 
+  <!-- Sticks to the top; landing.js adds "scrolled" once the page moves, which darkens it -->
   <header class="top">
     <a class="logo" href="/">VYBE</a>
     <nav>
@@ -48,53 +49,54 @@
       </div>
     </section>
 
-    <!-- ============ The six features ============ -->
+    <!-- ============ The nine features ============ -->
+    <!-- Anything with class="reveal" fades up when it scrolls into view (landing.js) -->
     <section class="features" id="features">
-      <h2>Everything a playlist needs</h2>
-      <p class="muted sub">Nine simple tools, all worked out in Java behind the page.</p>
+      <h2 class="reveal">Everything a playlist needs</h2>
+      <p class="muted sub reveal">Nine simple tools, all worked out in Java behind the page.</p>
 
       <div class="feature-grid">
-        <article class="feature" style="--hue:244">
+        <article class="feature reveal" style="--hue:244">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h8M19 15v6M16 18h6"/></svg></span>
           <h3>Playlists</h3>
           <p>Make as many as you like. Add and remove songs, rename them or delete them.</p>
         </article>
-        <article class="feature" style="--hue:232">
+        <article class="feature reveal" style="--hue:232">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7z"/></svg></span>
           <h3>Next and previous</h3>
           <p>Skip forward and back, with repeat for the whole list or for one song.</p>
         </article>
-        <article class="feature" style="--hue:256">
+        <article class="feature reveal" style="--hue:256">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></span>
           <h3>Shuffle</h3>
           <p>Mix up the order of any playlist in one click.</p>
         </article>
-        <article class="feature" style="--hue:238">
+        <article class="feature reveal" style="--hue:238">
           <span class="f-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
           <h3>History</h3>
           <p>Your last 20 songs, newest first, one click away.</p>
         </article>
-        <article class="feature" style="--hue:250">
+        <article class="feature reveal" style="--hue:250">
           <span class="f-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
           <h3>Search</h3>
           <p>Find any song by its title or artist as you type.</p>
         </article>
-        <article class="feature" style="--hue:226">
+        <article class="feature reveal" style="--hue:226">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></span>
           <h3>Sort</h3>
           <p>Order by title, artist, album, genre, year, length, most played or date added.</p>
         </article>
-        <article class="feature" style="--hue:260">
+        <article class="feature reveal" style="--hue:260">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8zM19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg></span>
           <h3>Smart Mixes</h3>
           <p>Pick a genre, an artist or a decade and get a playlist of it in one click.</p>
         </article>
-        <article class="feature" style="--hue:240">
+        <article class="feature reveal" style="--hue:240">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>
           <h3>Export and import</h3>
           <p>Save a playlist as a text file and bring it back, here or on another computer.</p>
         </article>
-        <article class="feature" style="--hue:248">
+        <article class="feature reveal" style="--hue:248">
           <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/></svg></span>
           <h3>Your own order</h3>
           <p>Move songs up and down a playlist. Every change can be undone.</p>
@@ -103,7 +105,7 @@
     </section>
 
     <!-- ============ Last call ============ -->
-    <section class="closing">
+    <section class="closing reveal">
       <h2>Ready to press play?</h2>
       <a class="btn primary big" href="app.html">Open VYBE
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>

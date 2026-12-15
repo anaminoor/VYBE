@@ -2,6 +2,9 @@
 
 .landing { overflow-x: hidden; }
 
+/* "See what it does" glides down to the features instead of jumping */
+html { scroll-behavior: smooth; }
+
 /* Two big soft colour glows behind everything */
 .glow {
   position: fixed;
@@ -59,20 +62,56 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-
 
 /* ---------- Top bar ---------- */
 
+/* The bar sticks to the top of the window. It spans the full width, and the side padding
+   keeps its contents lined up with the 1160px page below. */
 .top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 22px 28px;
+  padding: 22px max(28px, calc((100% - 1104px) / 2));
+  border-bottom: 1px solid transparent;
+  transition: padding 250ms ease, background 250ms ease, border-color 250ms ease;
 }
 
-.top .logo { margin: 0; font-size: 26px; text-decoration: none; }
+/* landing.js adds "scrolled" once the page has moved: the bar gets slimmer and darker */
+.top.scrolled {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-bottom-color: var(--line);
+  background: rgb(16 15 34 / 0.75);
+  backdrop-filter: blur(12px);
+}
+
+.top .logo { margin: 0; font-size: 26px; text-decoration: none; transition: letter-spacing var(--ease); }
+.top .logo:hover { letter-spacing: 0.06em; }
 
 .top nav { display: flex; align-items: center; gap: 24px; }
-.top nav a:not(.btn) { color: var(--muted); font-weight: 500; text-decoration: none; transition: color var(--ease); }
+
+/* Text links get a line that grows out from the middle on hover */
+.top nav a:not(.btn) {
+  position: relative;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+  transition: color var(--ease);
+}
+.top nav a:not(.btn)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform 220ms ease;
+}
 .top nav a:not(.btn):hover { color: var(--text); }
+.top nav a:not(.btn):hover::after { transform: scaleX(1); }
 
 main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 
@@ -163,6 +202,17 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 .mosaic > :nth-child(3n + 2) { margin-top: 28px; margin-bottom: -28px; }
 .mosaic .tile { font-size: 40px; }
 
+/* Hovering a cover lifts it towards you; the others dim a little */
+.mosaic > * { transition: transform 250ms ease, filter 250ms ease, box-shadow 250ms ease; }
+.mosaic:hover > * { filter: brightness(0.7); }
+.mosaic > :hover {
+  position: relative;
+  z-index: 1;
+  transform: scale(1.12);
+  filter: none;
+  box-shadow: 0 24px 50px rgb(0 0 0 / 0.6), 0 0 0 2px var(--accent);
+}
+
 @keyframes float {
   0%, 100% { translate: 0 0; }
   50% { translate: 0 -14px; }
@@ -170,7 +220,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 
 /* ---------- Features ---------- */
 
-.features { padding: 40px 0 90px; scroll-margin-top: 20px; }
+.features { padding: 40px 0 90px; scroll-margin-top: 80px; }   /* room for the sticky bar */
 
 .features h2, .closing h2 {
   margin: 0 0 10px;
@@ -189,9 +239,14 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   border-radius: 18px;
   background: rgb(23 22 47 / 0.7);
   backdrop-filter: blur(6px);
-  transition: transform var(--ease), border-color var(--ease);
+  transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease, background 220ms ease;
 }
-.feature:hover { transform: translateY(-4px); border-color: rgb(124 108 255 / 0.5); }
+.feature:hover {
+  transform: translateY(-6px);
+  border-color: rgb(124 108 255 / 0.6);
+  background: rgb(30 28 60 / 0.85);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.35), 0 0 30px rgb(124 108 255 / 0.18);
+}
 
 .f-icon {
   display: grid;
@@ -201,7 +256,10 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   margin-bottom: 18px;
   border-radius: 12px;
   background: linear-gradient(135deg, hsl(var(--hue) 70% 58%), hsl(calc(var(--hue) + 12) 62% 42%));   /* stays indigo-violet */
+  transition: transform 300ms ease;
 }
+/* The icon tilts and grows when its card is hovered */
+.feature:hover .f-icon { transform: rotate(-8deg) scale(1.1); }
 
 .f-icon svg {
   width: 22px;
@@ -227,6 +285,37 @@ main { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 }
 .closing h2 { margin-bottom: 26px; }
 .closing .btn.primary { background: #fff; color: #1c1747; box-shadow: 0 10px 30px rgb(0 0 0 / 0.35); }
+.closing .btn.primary:hover { transform: translateY(-2px) scale(1.04); box-shadow: 0 14px 36px rgb(0 0 0 / 0.45); }
+
+/* ---------- Appearing on scroll ---------- */
+
+/* Anything with class="reveal" starts faded out and a little lower. landing.js adds
+   "shown" when it scrolls into view, and the transition slides it up into place.
+   It uses opacity and translate, so it never clashes with the hover effects above,
+   which use transform. */
+.reveal {
+  opacity: 0;
+  translate: 0 40px;
+  transition-property: opacity, translate, transform, border-color, box-shadow, background;
+  transition-duration: 700ms, 700ms, 220ms, 220ms, 220ms, 220ms;
+  transition-timing-function: ease;
+  transition-delay: var(--delay, 0ms), var(--delay, 0ms), 0ms, 0ms, 0ms, 0ms;
+}
+.reveal.shown { opacity: 1; translate: 0 0; }
+
+/* The cards of one row come in left to right, not all at once */
+.feature:nth-child(3n + 2) { --delay: 120ms; }
+.feature:nth-child(3n) { --delay: 240ms; }
+.sub.reveal { --delay: 100ms; }
+
+/* ---------- Less motion ---------- */
+
+/* If the computer is set to reduce motion, show everything at once and stop the moving parts */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .reveal { opacity: 1; translate: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
 
 .foot {
   display: flex;
