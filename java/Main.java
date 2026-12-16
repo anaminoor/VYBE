@@ -35,7 +35,7 @@ public class Main {
         System.out.println("Open http://localhost:" + port + " in your browser. Press Ctrl+C to stop.");
     }
 
-    /** Works whether you start it from the project folder or from inside the java folder. */
+    //commit
     private static Path findProjectFolder() {
         Path here = Path.of("").toAbsolutePath();
         if (Files.isDirectory(here.resolve("web"))) return here;
