@@ -8,7 +8,9 @@ import java.util.Set;
 /**
  * Tests for the engine. No test library needed: run from the project folder with
  *
- *     java java/Tests.java
+ *     java -cp "lib/*" java/Tests.java
+ *
+ * (-cp "lib/*" lets Java find the SQLite driver; without it every test fails with "No suitable driver found".)
  *
  * Every test starts from a fresh engine holding all the sample songs (loaded from an empty temp folder).
  * On a fresh library the songs have ids 1, 2, 3, ... in the order of DataStore.SAMPLE_SONGS.

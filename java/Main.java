@@ -5,9 +5,9 @@ import java.nio.file.Path;
 /**
  * VYBE - start here.
  *
- * Run from the project folder:   java java/Main.java
+ * Run from the project folder:   java -cp "lib/*" java/Main.java   (-cp "lib/*" finds the SQLite driver)
  * Then open:                      http://localhost:8080
- * Another port:                   java java/Main.java 9090
+ * Another port:                   java -cp "lib/*" java/Main.java 9090
  */
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -35,7 +35,7 @@ public class Main {
         System.out.println("Open http://localhost:" + port + " in your browser. Press Ctrl+C to stop.");
     }
 
-    //commit
+    /** Works whether you start it from the project folder or from inside the java folder. */
     private static Path findProjectFolder() {
         Path here = Path.of("").toAbsolutePath();
         if (Files.isDirectory(here.resolve("web"))) return here;
