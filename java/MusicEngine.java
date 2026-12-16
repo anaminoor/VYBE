@@ -12,7 +12,7 @@ import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 /**
- * VYBE: the one class the web server (and the terminal version) talks to.
+ * VYBE: the one class the web server talks to.
  *
  * It owns the playlists and hands the other jobs to two helpers:
  *   Library        - every song
@@ -49,7 +49,7 @@ public class MusicEngine {
     final Map<Integer, Playlist> playlists = new LinkedHashMap<>();
     final ListeningStats listening = new ListeningStats();
     final PlaybackState playback = new PlaybackState(songs, playlists, listening);
-    UndoHistory history = new UndoHistory();    // not final: the terminal version keeps one across commands
+    final UndoHistory history = new UndoHistory();
 
     int nextPlaylistId = 1;
     long lastStamp = 0;

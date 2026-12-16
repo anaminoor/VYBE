@@ -17,7 +17,7 @@ import java.util.List;
  * Songs are written by title and artist, not by id, because ids can be different on another computer.
  *
  * read() checks the file line by line. When something is wrong it throws IllegalArgumentException with a
- * message saying which line and what is wrong; the web page and the terminal show that message as it is.
+ * message saying which line and what is wrong; the web page shows that message as it is.
  */
 class PlaylistFile {
     static final String HEADER = "VYBE playlist";

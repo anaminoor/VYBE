@@ -30,39 +30,6 @@ java --enable-native-access=ALL-UNNAMED -cp "out;lib/*" Main
 
 Use a current Edge, Chrome or Firefox.
 
-## Terminal version (no sound)
-
-The same app also runs as text commands in the terminal. It uses the same Java logic and the same
-database, so playlists you make there show up on the website and the other way round.
-
-```
-java --enable-native-access=ALL-UNNAMED -cp "lib/*" java/Main.java cli
-```
-
-Or double-click `run-cli.bat`. Type `help` to see the commands, for example:
-
-```
-vybe> playlists
-vybe> new Road Trip
-vybe> add 5 1 2 3          (add songs #1, #2, #3 to playlist 5)
-vybe> sort 5 title desc
-vybe> play 5 2
-vybe> next
-vybe> move 5 2 up           (move song #2 one place up in playlist 5)
-vybe> undo                 (undo the last change)
-vybe> mixes                (the Smart Mixes you can make)
-vybe> mix genre Pop        (make one; also: mix artist The Weeknd, mix decade 2010s)
-vybe> export 5             (save playlist 5 to exports/road-trip.txt)
-vybe> import exports/road-trip.txt
-vybe> insights             (listening insights)
-```
-
-The old command names still work too (`stats`, `liked`, `recent`, `clear-recent`).
-
-`play`, `next` and `prev` move through the playlist and count plays, but nothing is heard.
-Run only one version at a time: the website keeps its data in memory, so if both are open, the website
-would overwrite changes made in the terminal. If that happens, restart the website to pick up the terminal's changes.
-
 ## The songs
 
 The library is the 30 songs listed in `songs/Songs.txt` (`SAMPLE_SONGS` in `DataStore.java`):
@@ -127,13 +94,13 @@ Lyrics are not shown (they are not part of the project).
 | "Play next" queue | `PlaybackState.queueAdd / queueRemove / queueClear / upNext` | `ArrayDeque` used as a FIFO queue; queued songs play first, then the playlist carries on from where it was |
 | Repeat off / all / one | `PlaybackState.next(auto)`, `setRepeat` | wraps round the list |
 | Favourites | `MusicEngine.toggleLike` | a built-in playlist |
-| **Smart Mixes** (new) | `SmartMix` and its subclasses `GenreMix`, `ArtistMix`, `DecadeMix`; `MusicEngine.mixChoices / makeMix` (`/api/mixes`, `/api/mix/make`, `mixes` and `mix` in the terminal) | an **abstract class** with one subclass per kind of mix, each overriding `selects(song)`; see below |
-| **Export and import** (new) | `PlaylistFile`; `MusicEngine.exportPlaylist / importPlaylist` (`/api/playlist/export`, `/api/playlist/import`, `export` and `import` in the terminal) | a plain text file, one song per line; every line is checked and a bad file gets a message that names the line; see below |
-| **Move a song up or down** (new) | `MusicEngine.moveSong` (`/api/playlist/move`, `move` in the terminal) | `Collections.swap` on the playlist's `ArrayList` swaps the song with its neighbour; each move is one Undo step |
-| **Undo** (new) | `UndoHistory`, `MusicEngine.undo` (`/api/undo`, `undo` in the terminal) | a **stack** (`ArrayDeque` with push / pop): before each change a copy of the playlists and likes is pushed; Undo pops the newest and puts it back. Last 20 steps, oldest dropped first |
-| **Insights** (new) | `ListeningStats`, `MusicEngine.stats` (`/api/stats`, `insights` in the terminal) | a log of every play (`ArrayDeque`, newest at the back, last 2000) and **`HashMap` counting** (`merge`) per artist, genre, day and time of day, then sorted with a `Comparator` |
-| Clear history | `PlaybackState.recentClear` (`/api/recent/clear`, `clear-history` in the terminal) | empties the `ArrayDeque`; play counts and insights are kept, and Undo brings it back |
-| Home page: most heard | `MusicEngine.topSongs` (`/api/home` via `Json.home`, `top` in the terminal) | every song with plays, sorted by a `Comparator` (most plays first, then title) |
+| **Smart Mixes** (new) | `SmartMix` and its subclasses `GenreMix`, `ArtistMix`, `DecadeMix`; `MusicEngine.mixChoices / makeMix` (`/api/mixes`, `/api/mix/make`) | an **abstract class** with one subclass per kind of mix, each overriding `selects(song)`; see below |
+| **Export and import** (new) | `PlaylistFile`; `MusicEngine.exportPlaylist / importPlaylist` (`/api/playlist/export`, `/api/playlist/import`) | a plain text file, one song per line; every line is checked and a bad file gets a message that names the line; see below |
+| **Move a song up or down** (new) | `MusicEngine.moveSong` (`/api/playlist/move`) | `Collections.swap` on the playlist's `ArrayList` swaps the song with its neighbour; each move is one Undo step |
+| **Undo** (new) | `UndoHistory`, `MusicEngine.undo` (`/api/undo`) | a **stack** (`ArrayDeque` with push / pop): before each change a copy of the playlists and likes is pushed; Undo pops the newest and puts it back. Last 20 steps, oldest dropped first |
+| **Insights** (new) | `ListeningStats`, `MusicEngine.stats` (`/api/stats`) | a log of every play (`ArrayDeque`, newest at the back, last 2000) and **`HashMap` counting** (`merge`) per artist, genre, day and time of day, then sorted with a `Comparator` |
+| Clear history | `PlaybackState.recentClear` (`/api/recent/clear`) | empties the `ArrayDeque`; play counts and insights are kept, and Undo brings it back |
+| Home page: most heard | `MusicEngine.topSongs` (`/api/home` via `Json.home`) | every song with plays, sorted by a `Comparator` (most plays first, then title) |
 | Real audio and covers | `MediaFiles` | finds each song's files in `songs/` by name; streams them in pieces (HTTP Range) so the browser can seek |
 | Saving (SQL database) | `DataStore` | SQLite database `data/music.db` through JDBC; each save is one transaction |
 
@@ -328,7 +295,7 @@ each move undoable); and mixes, moves and imports surviving a save and load.
 ## Files
 
 ```
-java/   Main.java             starts the website, or the terminal version with "cli"
+java/   Main.java             starts the website
         MusicEngine.java      playlists, search, sort, shuffle, move, Favourites, mixes, import / export:
                               the one class the server talks to
         Library.java          all songs
@@ -343,7 +310,6 @@ java/   Main.java             starts the website, or the terminal version with "
         Server.java           small web server (JDK built-in) + the /api routes
         Json.java             turns data into JSON for the page
         MediaFiles.java       real audio and covers from the songs folder
-        Cli.java              the terminal version (typed commands, no sound)
         Tests.java            33 tests (see Tests above)
 web/    index.html            the start page
         app.html              the player's page layout: sidebar, the open page, the player bar, the Queue drawer
@@ -354,7 +320,6 @@ web/    index.html            the start page
         fonts/                the Space Grotesk font and its licence (OFL.txt)
 songs/  Songs.txt (the list), HOW-TO-ADD-FILES.txt, and your audio / cover files
 data/   music.db is created on first run; delete it to reset to the sample data
-exports/  playlists saved with "export" in the terminal (made when first needed)
 lib/    SQLite JDBC driver (sqlite-jdbc) and its logging jars
 ```
 
