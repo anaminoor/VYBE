@@ -67,6 +67,8 @@ public class MusicEngine {
             all = new Playlist(LIBRARY_ID, LIBRARY_NAME);
             playlists.put(LIBRARY_ID, all);
         }
+
+        //commit
         Playlist liked = playlists.get(LIKED_ID);
         if (liked == null) {
             liked = new Playlist(LIKED_ID, FAVOURITES_NAME);
